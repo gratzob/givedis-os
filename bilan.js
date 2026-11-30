@@ -587,7 +587,7 @@
       {l:'Ecart', v: pS(T.ecart), s: pV(evo(T.n, T.p)), c: T.ecart >= 0 ? 'ok' : 'bad'},
       {l:'Marge', v: pE(T.mgN), s: 'taux ' + pP(txN) + ' (' + R.yP + ' ' + pP(txP) + ')', c: T.mgN >= T.mgP ? 'ok' : 'bad'},
       R.att ? {l: R.att.etat === 'clos' ? 'CA annee' : 'Atterrissage 31/12', v: pE(R.att.N), s: R.yP + ' : ' + pE(R.att.P) + ' (' + pV(evo(R.att.N, R.att.P)) + ')', c: R.att.N >= R.att.P ? 'ok' : 'bad'}
-             : {l:'Clients acheteurs', v: String(T.actifsN), s: R.yP + ' : ' + T.actifsP}
+             : {l:'Comptes ouverts', v: String(T.nvx), s: R.yP + ' : ' + T.nvxP}
     ]);
     y = kpis(doc, y - 2, [
       {l:'Clients acheteurs', v: String(T.actifsN), s: R.yP + ' : ' + T.actifsP + ' - CA moyen ' + pE(T.moyN)},
