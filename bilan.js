@@ -241,7 +241,7 @@
     var neg = M.conc;
     if(neg.sur){
       t += 'Les baisses pèsent ' + eurS(M.baisses) + ' et les hausses ' + eurS(M.hausses) + '. ';
-      t += (neg.nb <= 1 ? '1 client fait' : neg.nb + ' clients font') + ' 80 % de la baisse : ' +
+      t += (neg.nb <= 1 ? '1 client fait' : neg.nb + ' clients font') + ' 80 % de la baisse' + (neg.nb > 4 ? ' ; les principaux : ' : ' : ') +
         neg.liste.slice(0, Math.min(neg.nb, 4)).map(function(x){
           var l = M.lignes.find(function(z){ return z.c === x.c; });
           return x.c.nom + ' (' + eurS(x.v) + (l ? ', ' + l.nat.t : '') + ')';
@@ -342,11 +342,11 @@
       '<div class="btnrow" style="flex-wrap:wrap;gap:6px;margin-bottom:10px">' + nats.map(function(k){
         var o = M.parNat[k]; return '<span class="tag ' + (NAT[k] || 'mute') + '">' + esc(NATL[k] || k) + ' · ' + o.nb + ' · ' + eurS(o.v) + '</span>';
       }).join('') + (nz(M.reste) ? '<span class="tag mute" title="Différence entre le chiffre officiel du mois et le détail client de la compta">non rattaché · ' + eurS(M.reste) + '</span>' : '') + '</div>' +
-      '<div class="grid g2" style="gap:12px">' +
+      '<div class="grid" style="gap:14px">' +
         '<div><div class="eyebrow" style="margin-bottom:6px">Ce qui fait baisser · ' + neg.length + ' client' + (neg.length > 1 ? 's' : '') + ' · ' + eurS(M.baisses) + '</div>' +
-          '<div class="tw" style="max-height:46vh;overflow:auto"><table>' + th + '<tbody>' + (neg.map(ligne).join('') || '<tr><td colspan="6" class="hint">Aucun</td></tr>') + '</tbody></table></div></div>' +
+          '<div class="tw" style="max-height:50vh;overflow:auto"><table>' + th + '<tbody>' + (neg.map(ligne).join('') || '<tr><td colspan="6" class="hint">Aucun</td></tr>') + '</tbody></table></div></div>' +
         '<div><div class="eyebrow" style="margin-bottom:6px">Ce qui fait monter · ' + pos.length + ' client' + (pos.length > 1 ? 's' : '') + ' · ' + eurS(M.hausses) + '</div>' +
-          '<div class="tw" style="max-height:46vh;overflow:auto"><table>' + th + '<tbody>' + (pos.map(ligne).join('') || '<tr><td colspan="6" class="hint">Aucun</td></tr>') + '</tbody></table></div></div>' +
+          '<div class="tw" style="max-height:50vh;overflow:auto"><table>' + th + '<tbody>' + (pos.map(ligne).join('') || '<tr><td colspan="6" class="hint">Aucun</td></tr>') + '</tbody></table></div></div>' +
       '</div></td></tr>';
   }
   var NATL = {decalage:'Décalage de commande', decroche:'Décroché', perdu:'Aucun achat dans l\'année', fond:'Baisse de fond', ponctuelle:'Baisse ponctuelle',
