@@ -118,6 +118,12 @@
     var m = document.getElementById('modalIn'); if(m) m.classList.add('fc-wide');
   }
 
+  /* Mêmes données, sans affichage (utilisé par l'onglet Bilan annuel). */
+  window.ecartDonnees = function(coms, m){
+    var sv = {coms: ED.coms, m: ED.m};
+    ED.coms = coms; ED.m = m;
+    try{ return donnees(); } finally { ED.coms = sv.coms; ED.m = sv.m; }
+  };
   window.ecartDetail = function(coms, m){ ED.coms = coms; ED.m = m; ED.filtre = ''; ED.q = ''; ouvrir(); };
   window.ecartFiltre = function(s){ ED.filtre = ED.filtre === s ? '' : s; ouvrir(); };
   window.ecartRecherche = function(q){
