@@ -74,7 +74,10 @@
       if(coms.length > 1 && window.HIST && HIST.interne && perimetreConstant(yP)){
         var it = HIST.interne(coms, m); mgN -= it.marge; mgP -= it.marge * D.frac; dont -= it.ca;
       }
-      var rows = D.rows.filter(function(r){ return nz(r.n) || nz(r.p); });
+      /* Mois sans détail client (saisie hebdo, import en attente ou non compté) : l'écart du mois
+         n'est pas réparti sur les clients, il reste en bloc « mois sans détail client ». */
+      var sansDetail = !!D.nonDetail;
+      var rows = sansDetail ? [] : D.rows.filter(function(r){ return nz(r.n) || nz(r.p); });
       rows.forEach(function(r){
         var autre = r.statut === 'autre', key = r.id + '|' + r.com + (autre ? '|a' : '');
         var c = C[key] || (C[key] = {key: key, id: r.id, nom: r.nom, com: r.com, proprio: r.proprio, autre: autre,
@@ -83,10 +86,11 @@
         (r.autres || []).forEach(function(a){ c.autres[a.com] = (c.autres[a.com] || 0) + a.ca; });
       });
       return {m: m, mP: mP, i: i, n: D.tot.n, p: D.tot.p, ecart: D.tot.n - D.tot.p, mgN: mgN, mgP: mgP, dont: dont,
-        nvx: nvx, nvxP: nvxP, reste: D.reste, frac: D.frac, cours: m === curMonth() || D.frac < 1,
+        nvx: nvx, nvxP: nvxP, reste: sansDetail ? 0 : D.reste, sansDetail: sansDetail, frac: D.frac, cours: m === curMonth() || D.frac < 1,
         inc: !!D.nonDetail, avecHist: D.avecHist};
     });
     var connu = function(j){ return mois[j] && !mois[j].cours && !mois[j].inc; };
+    mois.forEach(function(M){ M.sansDetailEcart = M.sansDetail ? M.ecart : 0; });
 
     /* Clients : totaux de l'année et statut */
     var clients = Object.keys(C).map(function(k){
@@ -152,6 +156,8 @@
       n: sum(mois.map(function(M){ return M.n; })), p: sum(mois.map(function(M){ return M.p; })),
       mgN: sum(mois.map(function(M){ return M.mgN; })), mgP: sum(mois.map(function(M){ return M.mgP; })),
       dont: sum(mois.map(function(M){ return M.dont; })), reste: sum(mois.map(function(M){ return M.reste; })),
+      sansDetail: sum(mois.map(function(M){ return M.sansDetailEcart; })),
+      moisSansDetail: mois.filter(function(M){ return M.sansDetail && (nz(M.n) || nz(M.p)); }).map(function(M){ return M.m; }),
       nvx: sum(mois.map(function(M){ return M.nvx; })), nvxP: sum(mois.map(function(M){ return M.nvxP; }))
     };
     T.ecart = T.n - T.p;
@@ -230,7 +236,7 @@
   function texteMois(M, y){
     if(!nz(M.n) && !nz(M.p)) return 'Pas de chiffre sur ce mois.';
     var t = court(M.m) + ' : ' + eurS(M.ecart) + (M.p ? ' (' + fmtV(evo(M.n, M.p)) + ')' : '') + '. ';
-    if(M.inc && M.cours) t += 'Mois en cours, détail client incomplet. ';
+    if(M.sansDetail) return t + 'Pas encore de détail par client pour ce mois (saisie hebdo ou import compta en attente) : impossible de dire quels clients font l\'écart.';
     var neg = M.conc;
     if(neg.sur){
       t += 'Les baisses pèsent ' + eurS(M.baisses) + ' et les hausses ' + eurS(M.hausses) + '. ';
@@ -441,6 +447,7 @@
       '<div class="card" style="margin-top:16px"><div class="card-h"><div><div class="eyebrow">Sur l\'année</div><h3>D\'où vient l\'écart de ' + eurS(T.ecart) + '</h3></div></div>' +
         '<div style="height:260px"><canvas id="bilanG2"></canvas></div>' +
         '<div class="grid g-auto" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-top:12px">' + esc8 +
+          (nz(T.sansDetail) ? '<div class="kpi info"><div class="lab">Mois sans détail client</div><div class="val">' + eurS(T.sansDetail) + '</div><div class="sub">' + esc(T.moisSansDetail.map(court).join(', ')) + ' : en attente de l\'import compta</div></div>' : '') +
           (nz(T.reste) ? '<div class="kpi info"><div class="lab">Non rattaché à un client</div><div class="val">' + eurS(T.reste) + '</div><div class="sub">écart officiel / détail compta</div></div>' : '') + '</div>' +
         concTxt + '<p class="hint">Clic sur une catégorie : la liste des clients concernés plus bas.</p></div>' +
 
@@ -487,6 +494,7 @@
       var etapes = [{l: R.yP + ' (même stade)', v: R.T.p, tot: true}];
       R.groupes.filter(function(g){ return g.nb && nz(g.v); }).forEach(function(g){ etapes.push({l: LBLC[g.s] + ' (' + g.nb + ')', v: g.v}); });
       if(nz(R.T.reste)) etapes.push({l:'Non rattaché', v: R.T.reste});
+      if(nz(R.T.sansDetail)) etapes.push({l:'Mois sans détail', v: R.T.sansDetail});
       etapes.push({l: R.y, v: R.T.n, tot: true});
       var cum = 0, data = etapes.map(function(e){
         if(e.tot){ cum = e.v; return [0, Math.round(e.v)]; }
@@ -593,6 +601,7 @@
     var escalier = [[R.yP + ' (meme stade)', '', pE(T.p)]];
     R.groupes.forEach(function(g){ if(g.nb) escalier.push([T_(LBL[g.s]), String(g.nb), pS(g.v)]); });
     if(nz(T.reste)) escalier.push(['Non rattache a un client (ecart officiel / detail compta)', '', pS(T.reste)]);
+    if(nz(T.sansDetail)) escalier.push([T_('Mois sans detail client (' + T.moisSansDetail.map(court).join(', ') + ', import compta en attente)'), '', pS(T.sansDetail)]);
     escalier.push([R.y, '', pE(T.n)]);
     doc.autoTable(Object.assign({startY: y, head:[['Etape','Clients','Montant']], body: escalier, didParseCell: function(d){
       colorer([2])(d); if(d.section === 'body' && (d.row.index === 0 || d.row.index === escalier.length - 1)) d.cell.styles.fontStyle = 'bold'; }},
