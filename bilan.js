@@ -44,7 +44,8 @@
   var NAT = {decalage:'info', decroche:'bad', perdu:'bad', fond:'bad', ponctuelle:'warn', nouveau:'info', rattrapage:'ok', hausseFond:'ok', haussePonct:'ok', horsSaison:'ok', autre:'mute', cours:'mute'};
 
   function personnes(){ return DB.commerciaux.filter(function(c){ return c.actif !== false; }); }
-  function equipeVue(){ return typeof ACTIFS === 'function' ? ACTIFS() : personnes(); }
+  /* Vue d'ensemble : toute l'équipe active (commerciaux + magasin), quel que soit le filtre d'équipe. */
+  function equipeVue(){ return personnes(); }
   function statutAn(P, N, autre){
     if(autre) return 'autre';
     if(!nz(P) && nz(N)) return 'nouveau';
@@ -382,7 +383,7 @@
     /* Escalier */
     var esc8 = R.groupes.filter(function(g){ return g.nb; }).map(function(g){
       return '<div class="kpi ' + (g.v >= 0 ? 'ok' : 'bad') + '" style="cursor:pointer;' + (S.filtre === g.s ? 'outline:2px solid var(--accent,#4d9bff)' : '') + '" onclick="bilanFiltre(\'' + g.s + '\')">' +
-        '<div class="lab">' + LBL[g.s] + '</div><div class="val">' + eurS(g.v) + '</div><div class="sub">' + g.nb + ' client' + (g.nb > 1 ? 's' : '') + '</div></div>';
+        '<div class="lab">' + LBL[g.s] + '</div><div class="val">' + eurS(g.v) + '</div><div class="sub">' + g.nb + ' client' + (g.nb > 1 ? 's' : '') + (g.s === 'autre' ? ' · ' + eur(g.N) + ', neutre : compté aussi en ' + R.yP + ' (base égale)' : '') + '</div></div>';
     }).join('');
     var concTxt = T.conc.sur ? '<p class="hint" style="margin-top:10px"><strong>' + T.conc.nb + ' client' + (T.conc.nb > 1 ? 's font' : ' fait') + ' 80 % des baisses de l\'année</strong> (sur ' + T.conc.sur + ' clients en recul, ' + eurS(T.conc.total) + ') : ' +
       T.conc.liste.slice(0, Math.min(T.conc.nb, 8)).map(function(x){ return lnk(x.c) + ' ' + eurS(x.v); }).join(' · ') + '</p>' : '';
@@ -421,10 +422,11 @@
     }
     var magComs = Object.keys(R.mag.parCom);
     if(R.magasin || R.mag.compN || magComs.length){
-      bloc2 += '<div class="card" style="margin-top:16px"><div class="card-h"><div><div class="eyebrow">Magasin</div><h3>Comptoir et commandes des commerciaux</h3></div></div>' +
-        '<div class="grid g-auto" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">' +
+      var avecComptoir = R.magasin || nz(R.mag.compN) || nz(R.mag.compP);
+      bloc2 += '<div class="card" style="margin-top:16px"><div class="card-h"><div><div class="eyebrow">' + (R.magasin ? 'Magasin' : 'Base égale') + '</div><h3>' + (avecComptoir ? 'Comptoir et commandes des commerciaux' : 'Commandes prises par d\'autres chez ses clients') + '</h3></div></div>' +
+        '<div class="grid g-auto" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">' + (!avecComptoir ? '' :
         kpi('Ventes comptoir', eur(R.mag.compN), R.yP + ' : ' + eur(R.mag.compP) + ' ' + evoTag(evo(R.mag.compN, R.mag.compP)) + (T.n ? ' · ' + pct(R.mag.compN / T.n * 100) + ' du CA' : '')) +
-        kpi('Comptes clients', eur(T.n - R.mag.compN), R.yP + ' : ' + eur(T.p - R.mag.compP) + ' ' + evoTag(evo(T.n - R.mag.compN, T.p - R.mag.compP))) +
+        kpi('Comptes clients', eur(T.n - R.mag.compN), R.yP + ' : ' + eur(T.p - R.mag.compP) + ' ' + evoTag(evo(T.n - R.mag.compN, T.p - R.mag.compP)))) +
         magComs.map(function(c){ return kpi('Commandes ' + esc(whoName(c)), eur(R.mag.parCom[c]), 'chez les clients du portefeuille'); }).join('') + '</div>' +
         (R.mag.clientsDont.length ? '<p class="hint" style="margin-top:10px">Clients où les commerciaux ont pris des commandes : ' + R.mag.clientsDont.slice(0, 15).map(function(c){ return lnk(c) + ' ' + eur(c.dontTot); }).join(' · ') + '</p>' : '') + '</div>';
     }
