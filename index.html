@@ -509,6 +509,18 @@ const eur = n => (Number(n)||0).toLocaleString('fr-FR',{maximumFractionDigits:0}
 const eur2 = n => (Number(n)||0).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2}) + ' €';
 const pct = n => (Number(n)||0).toLocaleString('fr-FR',{maximumFractionDigits:1}) + ' %';
 const num = n => (Number(n)||0).toLocaleString('fr-FR',{maximumFractionDigits:0});
+/* Taux de marge pondéré (marge totale ÷ CA total) et écart en points face à N-1. */
+const txMarge = (m, ca) => ca ? m / ca * 100 : null;
+function margeCell(m, ca, mP, caP, labP){
+  const t = txMarge(m, ca); if(t === null) return '<span style="color:var(--ink3)">—</span>';
+  const tP = txMarge(mP, caP);
+  let h = pct(t);
+  if(tP !== null && caP > 0){
+    const d = Math.round((t - tP) * 10) / 10;
+    h += `<div class="hint" title="Taux de marge ${labP} : ${pct(tP)}">${labP} ${pct(tP)} · <span style="color:${d>0?'var(--ok)':d<0?'var(--bad)':'var(--ink3)'}">${d>0?'+':''}${d.toLocaleString('fr-FR',{maximumFractionDigits:1})} pt</span></div>`;
+  }
+  return h;
+}
 
 function todayISO(){ return new Date().toISOString().slice(0,10); }
 function monthKey(d){ return String(d||'').slice(0,7); }
@@ -1960,6 +1972,7 @@ const trajHtml = dashObjectifHtml(yN, yP) + dashSuiviHtml(yN, yP);
     <div class="tw"><table>
       <thead><tr><th>${EQUIPE==='magasin'?'Vendeur':'Commercial'}</th><th class="num">CA du mois</th>${avecObj?'<th class="num">Objectif</th><th>Atteinte</th>':`<th class="num">${monthLabel(yP+mkCom.slice(4)).split(' ')[0]} ${yP}</th><th>Évolution</th>`}
         <th class="num">Cumul ${yN}</th><th class="num">Cumul ${yP}</th><th>Évolution</th>
+        <th class="num" title="Marge du mois ÷ CA du mois">Marge % mois</th><th class="num" title="Taux moyen pondéré depuis janvier : marge cumulée ÷ CA cumulé">Marge % cumulée</th>
         <th class="num">Nvx clients</th>${avecObj?'<th class="num">Prime</th>':''}<th>Source</th></tr></thead>
       <tbody>${rowsCom.map(r=>{
         const a = r.o.ca ? r.s.ca/r.o.ca*100 : 0;
@@ -1975,6 +1988,8 @@ const trajHtml = dashObjectifHtml(yN, yP) + dashSuiviHtml(yN, yP);
           <td class="num mono">${eur(r.n.ca)}${r.n.dontAutres ? `<div class="hint">dont ${eur(r.n.dontAutres)} commerciaux</div>` : ''}</td>
           <td class="num mono" style="color:var(--ink3)">${eur(r.pv.ca)}</td>
           <td>${evoTag(evo(r.n.ca, r.pv.ca))}</td>
+          <td class="num mono">${margeCell(r.s.marge, r.s.ca)}</td>
+          <td class="num mono" style="font-weight:600">${margeCell(r.n.marge, r.n.ca, r.pv.marge, r.pv.ca, yP)}</td>
           <td class="num mono">${r.n.nouveaux}</td>
           ${avecObj ? `<td class="num mono" style="color:var(--acc2);font-weight:600">${ss ? '—' : eur(r.p.total)}</td>` : ''}
           <td>${tagSource(r.s)}</td>
@@ -1989,6 +2004,8 @@ const trajHtml = dashObjectifHtml(yN, yP) + dashSuiviHtml(yN, yP);
         <td class="num mono" style="font-weight:600">${eur(cumCom.ca)}</td>
         <td class="num mono" style="color:var(--ink3)">${eur(cumCom.caP)}</td>
         <td>${evoTag(evo(cumCom.ca, cumCom.caP))}</td>
+        <td class="num mono" style="font-weight:600">${margeCell(totCom.marge, totCom.ca)}</td>
+        <td class="num mono" style="font-weight:700">${margeCell(cumCom.marge, cumCom.ca, cumCom.margeP, cumCom.caP, yP)}</td>
         <td class="num mono" style="font-weight:600">${cumCom.nvx}</td>
         ${avecObj ? `<td class="num mono" style="color:var(--acc2);font-weight:700">${eur(totCom.prime)}</td>` : ''}
         <td></td>
