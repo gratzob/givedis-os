@@ -282,10 +282,14 @@ function porteAnnuelle(com, y){
   /* Mois jugés d'un exercice : passés ET avec des chiffres clients (import compta fait). */
   /* Par portefeuille : un import compta peut être fait pour le magasin et pas encore pour les itinérants. */
   function aDonnees(m, com){ var G = groupes(m.slice(0,4)); for(var i = 0; i < G.length; i++){ if((!com || G[i].com === com) && +(G[i].m[m] || 0) > 0) return true; } return false; }
-  function moisClos(y, com){
-    var cm = curMonth(); return moisDe(y).filter(function(m){ return m < cm && aDonnees(m, com); });
+  /* Import compta partiel (ou exclu) du mois pour ce portefeuille : mois pas encore jugeable. */
+  function importIncomplet(m, com){
+    if(!com || typeof officiel !== 'function') return false;
+    var o = officiel(com, m); if(!o) return false;
+    return etatOfficiel(o, m) !== 'definitif';
   }
-  function estJuge(m, com){ return m < curMonth() && aDonnees(m, com); }
+  function estJuge(m, com){ return m < curMonth() && aDonnees(m, com) && !importIncomplet(m, com); }
+  function moisClos(y, com){ return moisDe(y).filter(function(m){ return estJuge(m, com); }); }
   function personnes(){
     return DB.commerciaux.filter(function(c){ return c.actif !== false && c.id !== (window.HIST && HIST.COM); });
   }
@@ -442,7 +446,7 @@ function porteAnnuelle(com, y){
       return '<tr' + (unJuge ? '' : ' style="opacity:.5"') + '><td><strong>' + monthLabel(m) + '</strong>' + (m === curMonth() ? ' <span class="hint">en cours</span>' : '') + '</td>'
         + vis.map(function(p){
             var jugé = estJuge(m, p.id);
-            if(!jugé && m < curMonth()) return '<td class="num hint" colspan="3" style="text-align:center">en attente d\'import compta</td>';
+            if(!jugé && m < curMonth()) return '<td class="num hint" colspan="3" style="text-align:center">' + (importIncomplet(m, p.id) ? 'import compta partiel' : 'en attente d\'import compta') + '</td>';
             var a = actifsMois(p.id, m, y), b = actifsMois(p.id, mP, y), d = a - b;
             return '<td class="num mono" style="font-weight:600">' + (jugé || a ? a : '—') + '</td><td class="num mono" style="color:var(--ink3)">' + b + '</td>'
               + '<td class="num mono" style="color:' + (!jugé ? 'var(--ink3)' : d > 0 ? 'var(--ok)' : d < 0 ? 'var(--bad)' : 'var(--ink3)') + '">' + (jugé ? (d > 0 ? '+' : '') + d : '') + '</td>';
