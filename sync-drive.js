@@ -128,6 +128,14 @@
       if(R[k] && typeof R[k] === 'object'){ DB[k] = DB[k] || {}; completer(DB[k], R[k], n); }
     });
     if(R.settings){
+      /* prime marge : par exercice, la version la plus récente gagne */
+      if(R.settings.primeMarge && typeof R.settings.primeMarge === 'object'){
+        DB.settings = DB.settings || {}; DB.settings.primeMarge = DB.settings.primeMarge || {};
+        Object.keys(R.settings.primeMarge).forEach(function(y){
+          var d = R.settings.primeMarge[y], l = DB.settings.primeMarge[y];
+          if(d && l && String(d.updatedAt || '') > String(l.updatedAt || '')){ DB.settings.primeMarge[y] = copie(d); n.autres++; }
+        });
+      }
       var st = {}; Object.keys(R.settings).forEach(function(k){ if(k !== 'google' && k !== 'lecture') st[k] = R.settings[k]; });
       DB.settings = DB.settings || {}; completer(DB.settings, st, n);
     }
