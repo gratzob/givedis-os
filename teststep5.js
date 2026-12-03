@@ -1,5 +1,5 @@
 /* =====================================================================
-   GIVEDIS OS — Clôture des primes et état des primes à verser (compta)
+   GIVEDIS OS - Clôture des primes et état des primes à verser (compta)
    ---------------------------------------------------------------------
    • Clôturer un mois fige ses primes (tous critères, clients actifs
      compris) : calcPrime renvoie ensuite le résultat figé, même si une
@@ -14,6 +14,8 @@
    ===================================================================== */
 (function(){
   'use strict';
+  /* Texte PDF : tirets longs et symbole euro convertis avant le nettoyage des accents. */
+  var c2 = function(t){ return clean(String(t == null ? '' : t).replace(/[\u2014\u2013]/g, '-').replace(/\u20ac/g, 'EUR')); };
   if(typeof VIEWS === 'undefined' || typeof DB === 'undefined'){ console.warn('cloture.js : GIVEDIS OS introuvable'); return; }
   var RO = !!window.GOS_RO;
 
@@ -91,9 +93,9 @@
   window.etatComptaMois = function(mk){
     var c = cl(mk); if(!c){ toast('Clôturez d\'abord ' + monthLabel(mk), 'bad'); return; }
     var doc = new window.jspdf.jsPDF(), coms = AVEC_OBJ();
-    var sous = 'Mois cloture le ' + fdate(c.le.slice(0,10)) + ' — edite le ' + fdate(todayISO());
-    pdfHead(doc, 'Etat des primes a verser — ' + monthLabel(mk), sous);
-    var tot = 0, body = coms.map(function(co){ var p = calcPrime(co.id, mk); tot += p.total; return [clean(co.nom), p.gateActif ? (p.gateOk ? 'franchie (' + p.gateVal.toFixed(1) + ' %)' : 'non franchie (' + p.gateVal.toFixed(1) + ' %)') : 'sans porte', E(p.total)]; });
+    var sous = 'Mois cloture le ' + fdate(c.le.slice(0,10)) + ' - edite le ' + fdate(todayISO());
+    pdfHead(doc, 'Etat des primes a verser - ' + monthLabel(mk), sous);
+    var tot = 0, body = coms.map(function(co){ var p = calcPrime(co.id, mk); tot += p.total; return [c2(co.nom), p.gateActif ? (p.gateOk ? 'franchie (' + p.gateVal.toFixed(1) + ' %)' : 'non franchie (' + p.gateVal.toFixed(1) + ' %)') : 'sans porte', E(p.total)]; });
     doc.setFontSize(11); doc.setFont(undefined, 'bold'); doc.text('Synthese', 14, 42); doc.setFont(undefined, 'normal');
     doc.autoTable(Object.assign({startY: 46, head: [['Commercial', 'Porte objectif CA', 'Prime brute a verser']], body: body,
       foot: [['Total', '', E(tot)]], footStyles: {fillColor: [77,155,255], textColor: [4,16,31], fontStyle: 'bold'}}, TBL));
@@ -102,12 +104,12 @@
     visas(doc, yy + 6);
     coms.forEach(function(co){
       var p = calcPrime(co.id, mk);
-      doc.addPage(); pdfHead(doc, 'Etat des primes a verser — ' + monthLabel(mk), clean(co.nom) + ' — ' + sous);
-      doc.setFontSize(13); doc.setFont(undefined, 'bold'); doc.setTextColor(20,25,45); doc.text(clean(co.nom), 14, 44);
+      doc.addPage(); pdfHead(doc, 'Etat des primes a verser - ' + monthLabel(mk), c2(co.nom) + ' - ' + sous);
+      doc.setFontSize(13); doc.setFont(undefined, 'bold'); doc.setTextColor(20,25,45); doc.text(c2(co.nom), 14, 44);
       doc.setFontSize(9); doc.setFont(undefined, 'normal'); doc.setTextColor(70,80,100);
-      doc.text('CA du mois : ' + E(p.st.ca) + '  —  objectif : ' + E(p.obj ? p.obj.ca : 0) + (p.gateActif ? '  —  porte : ' + p.gateVal.toFixed(1) + ' % / ' + p.gateSeuil + ' % ' + (p.gateOk ? '(franchie)' : '(NON franchie : aucune prime due)') : ''), 14, 51);
+      doc.text('CA du mois : ' + E(p.st.ca) + '  -  objectif : ' + E(p.obj ? p.obj.ca : 0) + (p.gateActif ? '  -  porte : ' + p.gateVal.toFixed(1) + ' % / ' + p.gateSeuil + ' % ' + (p.gateOk ? '(franchie)' : '(NON franchie : aucune prime due)') : ''), 14, 51);
       doc.autoTable(Object.assign({startY: 56, head: [['Critere', 'Realise', 'Cible', 'Resultat', 'Montant']],
-        body: (p.lignes || []).map(function(l){ return [clean(l.label), clean(fmtCrit(l, l.valeur)), clean(fmtCrit(l, l.cible)), (l.taux || 0).toFixed(0) + ' %', E(l.montant_du)]; }),
+        body: (p.lignes || []).map(function(l){ return [c2(l.label), c2(fmtCrit(l, l.valeur)), c2(fmtCrit(l, l.cible)), (l.taux || 0).toFixed(0) + ' %', E(l.montant_du)]; }),
         foot: [['', '', '', 'Total brut a verser', E(p.total)]], footStyles: {fillColor: [77,155,255], textColor: [4,16,31], fontStyle: 'bold'}}, TBL));
       visas(doc, doc.lastAutoTable.finalY + 10);
     });
@@ -116,29 +118,29 @@
   window.etatComptaAnnee = function(y){
     var c = cl(y); if(!c){ toast('Clôturez d\'abord l\'exercice ' + y, 'bad'); return; }
     var doc = new window.jspdf.jsPDF(), coms = AVEC_OBJ(), ms = monthsOfYear(y);
-    var sous = 'Exercice cloture le ' + fdate(c.le.slice(0,10)) + ' — edite le ' + fdate(todayISO());
-    pdfHead(doc, 'Etat annuel des primes — ' + y, sous);
+    var sous = 'Exercice cloture le ' + fdate(c.le.slice(0,10)) + ' - edite le ' + fdate(todayISO());
+    pdfHead(doc, 'Etat annuel des primes - ' + y, sous);
     var rows = coms.map(function(co){
       var mens = ms.reduce(function(s, m){ return s + calcPrime(co.id, m).total; }, 0), a = c.annuel[co.id] || {marge: 0, fidele: 0};
       return {co: co, mens: mens, marge: a.marge || 0, fidele: a.fidele || 0, porte: a.porte};
     });
     doc.setFontSize(11); doc.setFont(undefined, 'bold'); doc.text('Synthese ' + y, 14, 42); doc.setFont(undefined, 'normal');
     doc.autoTable(Object.assign({startY: 46, head: [['Commercial', 'Primes mensuelles (deja versees)', 'Prime marge', 'Prime fidelite', 'Primes annuelles a verser', 'Total annee']],
-      body: rows.map(function(r){ return [clean(r.co.nom), E(r.mens), E(r.marge), E(r.fidele), E(r.marge + r.fidele), E(r.mens + r.marge + r.fidele)]; })}, TBL));
+      body: rows.map(function(r){ return [c2(r.co.nom), E(r.mens), E(r.marge), E(r.fidele), E(r.marge + r.fidele), E(r.mens + r.marge + r.fidele)]; })}, TBL));
     var yy = doc.lastAutoTable.finalY + 6;
     var nonClos = ms.filter(function(m){ return !cl(m); });
     doc.setFontSize(8.5); doc.setTextColor(90,100,120);
-    doc.text(clean('Montants bruts. ' + (nonClos.length ? 'Mois non clotures (montants recalcules) : ' + nonClos.map(monthLabel).join(', ') + '.' : 'Tous les mois sont clotures.')), 14, yy, {maxWidth: 182});
+    doc.text(c2('Montants bruts. ' + (nonClos.length ? 'Mois non clotures (montants recalcules) : ' + nonClos.map(monthLabel).join(', ') + '.' : 'Tous les mois sont clotures.')), 14, yy, {maxWidth: 182});
     visas(doc, yy + 10);
     rows.forEach(function(r){
-      doc.addPage(); pdfHead(doc, 'Etat annuel des primes — ' + y, clean(r.co.nom) + ' — ' + sous);
-      doc.setFontSize(13); doc.setFont(undefined, 'bold'); doc.setTextColor(20,25,45); doc.text(clean(r.co.nom), 14, 44); doc.setFont(undefined, 'normal');
+      doc.addPage(); pdfHead(doc, 'Etat annuel des primes - ' + y, c2(r.co.nom) + ' - ' + sous);
+      doc.setFontSize(13); doc.setFont(undefined, 'bold'); doc.setTextColor(20,25,45); doc.text(c2(r.co.nom), 14, 44); doc.setFont(undefined, 'normal');
       doc.autoTable(Object.assign({startY: 50, head: [['Mois', 'CA', 'Porte CA', 'Prime du mois', 'Statut']],
-        body: ms.map(function(m){ var p = calcPrime(r.co.id, m); return [clean(monthLabel(m)), E(p.st.ca), p.gateActif ? (p.gateOk ? 'franchie' : 'non franchie') : '-', E(p.total), cl(m) ? 'cloture' : 'non cloture']; }),
+        body: ms.map(function(m){ var p = calcPrime(r.co.id, m); return [c2(monthLabel(m)), E(p.st.ca), p.gateActif ? (p.gateOk ? 'franchie' : 'non franchie') : '-', E(p.total), cl(m) ? 'cloture' : 'non cloture']; }),
         foot: [['Primes mensuelles', '', '', E(r.mens), '']], footStyles: {fillColor: [31,51,82], textColor: [255,255,255], fontStyle: 'bold'}}, TBL));
       var p0 = r.porte || {};
       doc.autoTable(Object.assign({startY: doc.lastAutoTable.finalY + 6, head: [['Prime de fin d\'annee', 'Montant brut']],
-        body: [['Objectif CA annuel : ' + (p0.objCA ? (p0.val || 0).toFixed(1) + ' % (' + (p0.ok ? 'atteint' : 'NON atteint') + ')' : 'non saisi'), ''], ['Prime marge', E(r.marge)], ['Prime clients fidelises', E(r.fidele)]].map(function(l){ return [clean(l[0]), l[1]]; }),
+        body: [['Objectif CA annuel : ' + (p0.objCA ? (p0.val || 0).toFixed(1) + ' % (' + (p0.ok ? 'atteint' : 'NON atteint') + ')' : 'non saisi'), ''], ['Prime marge', E(r.marge)], ['Prime clients fidelises', E(r.fidele)]].map(function(l){ return [c2(l[0]), l[1]]; }),
         foot: [['Primes annuelles a verser', E(r.marge + r.fidele)]], footStyles: {fillColor: [77,155,255], textColor: [4,16,31], fontStyle: 'bold'}}, TBL));
       visas(doc, doc.lastAutoTable.finalY + 10);
     });
@@ -167,7 +169,7 @@
   }
 })();
 /* =====================================================================
-   GIVEDIS OS — Feuille d'objectifs annuelle à signer (PDF)
+   GIVEDIS OS - Feuille d'objectifs annuelle à signer (PDF)
    Pilotage › Objectifs : un PDF par commercial (ou toute l'équipe) avec
    ses objectifs de l'exercice, la notice des primes en escalier (porte
    objectif CA → prime principale → primes secondaires, puis primes de fin
@@ -177,6 +179,8 @@
    ===================================================================== */
 (function(){
   'use strict';
+  /* Texte PDF : tirets longs et symbole euro convertis avant le nettoyage des accents. */
+  var c2 = function(t){ return clean(String(t == null ? '' : t).replace(/[\u2014\u2013]/g, '-').replace(/\u20ac/g, 'EUR')); };
   if(typeof VIEWS === 'undefined' || typeof DB === 'undefined'){ console.warn('feuille.js : GIVEDIS OS introuvable'); return; }
   var RO = !!window.GOS_RO;
   var nb = function(v){ return (v === '' || v === null || v === undefined || isNaN(+v)) ? null : +v; };
@@ -203,18 +207,18 @@
     var mode = (c.mode && c.mode !== 'auto') ? c.mode : (DB.primes.proratisation ? 'prorata' : 'seuil');
     var cible = c.cibleSource === 'objectifCA' ? 'l\'objectif CA du mois' : c.cibleSource === 'objectifMarge' ? 'l\'objectif de marge du mois' : fmtCrit(c, +c.cible || 0);
     var extra = c.type === 'nvxseuil' && c.param ? ' (premiere commande d\'au moins ' + E(c.param) + ')' : '';
-    return {txt: c.label + extra + ' : cible ' + cible + ' — ' + E(+c.montant || 0) + (mode === 'prorata' ? ' (au prorata de l\'atteinte, plafonne au montant)' : ' (tout ou rien)'), montant: +c.montant || 0};
+    return {txt: c.label + extra + ' : cible ' + cible + ' - ' + E(+c.montant || 0) + (mode === 'prorata' ? ' (au prorata de l\'atteinte, plafonne au montant)' : ' (tout ou rien)'), montant: +c.montant || 0};
   }
 
   function page(doc, com, y, premiere){
     var co = DB.commerciaux.find(function(x){ return x.id === com; }) || {nom: com};
     if(!premiere) doc.addPage();
-    pdfHead(doc, 'Feuille d\'objectifs ' + y + ' — ' + co.nom, 'Edite le ' + fdate(todayISO()));
+    pdfHead(doc, 'Feuille d\'objectifs ' + y + ' - ' + co.nom, 'Edite le ' + fdate(todayISO()));
     var Y = 40, W = 182;
-    var titre = function(t){ if(Y > 265){ doc.addPage(); Y = 20; } doc.setFontSize(11.5); doc.setFont(undefined, 'bold'); doc.setTextColor(20,25,45); doc.text(clean(t), 14, Y); Y += 6; doc.setFont(undefined, 'normal'); };
+    var titre = function(t){ if(Y > 265){ doc.addPage(); Y = 20; } doc.setFontSize(11.5); doc.setFont(undefined, 'bold'); doc.setTextColor(20,25,45); doc.text(c2(t), 14, Y); Y += 6; doc.setFont(undefined, 'normal'); };
     var para = function(t, opt){
       opt = opt || {}; doc.setFontSize(opt.size || 9.2); doc.setTextColor.apply(doc, opt.col || [45,52,70]);
-      var l = doc.splitTextToSize(clean(t), W - (opt.ind || 0));
+      var l = doc.splitTextToSize(c2(t), W - (opt.ind || 0));
       if(Y + l.length * 4.3 > 282){ doc.addPage(); Y = 20; }
       doc.text(l, 14 + (opt.ind || 0), Y); Y += l.length * 4.3 + (opt.after == null ? 2 : opt.after);
     };
@@ -223,7 +227,7 @@
     /* 1. Identité et portefeuille */
     var objA = +objAn(com, y).ca || 0, n1 = caN1(com, y), ref = refMarge(com, y);
     doc.autoTable(Object.assign({startY: Y, theme: 'plain', styles: {fontSize: 9.5, cellPadding: 1.6},
-      body: [['Commercial', clean(co.nom)], ['Exercice', y], ['Portefeuille ' + y, nbClients(com, y) + ' clients'],
+      body: [['Commercial', c2(co.nom)], ['Exercice', y], ['Portefeuille ' + y, nbClients(com, y) + ' clients'],
         ['CA ' + (+y - 1) + ' de ces clients', E(n1)], ['Objectif CA annuel ' + y, objA ? E(objA) + (n1 ? ' (' + (objA >= n1 ? '+' : '') + P1((objA / n1 - 1) * 100) + ' / ' + (+y - 1) + ')' : '') : 'non saisi']],
       columnStyles: {0: {fontStyle: 'bold', cellWidth: 62}}}));
     Y = doc.lastAutoTable.finalY + 6;
@@ -231,20 +235,20 @@
     /* 2. Objectifs mensuels */
     titre('1. Objectifs CA mois par mois');
     var ms = monthsOfYear(y);
-    doc.autoTable(Object.assign({startY: Y, head: [ms.slice(0, 6).map(function(m){ return clean(monthLabel(m).split(' ')[0]); })], body: [ms.slice(0, 6).map(function(m){ return E(objMois(com, m).ca); })]}, TBL, {styles: {fontSize: 8, cellPadding: 1.8, halign: 'center'}}));
-    doc.autoTable(Object.assign({startY: doc.lastAutoTable.finalY + 1, head: [ms.slice(6).map(function(m){ return clean(monthLabel(m).split(' ')[0]); })], body: [ms.slice(6).map(function(m){ return E(objMois(com, m).ca); })]}, TBL, {styles: {fontSize: 8, cellPadding: 1.8, halign: 'center'}}));
+    doc.autoTable(Object.assign({startY: Y, head: [ms.slice(0, 6).map(function(m){ return c2(monthLabel(m).split(' ')[0]); })], body: [ms.slice(0, 6).map(function(m){ return E(objMois(com, m).ca); })]}, TBL, {styles: {fontSize: 8, cellPadding: 1.8, halign: 'center'}}));
+    doc.autoTable(Object.assign({startY: doc.lastAutoTable.finalY + 1, head: [ms.slice(6).map(function(m){ return c2(monthLabel(m).split(' ')[0]); })], body: [ms.slice(6).map(function(m){ return E(objMois(com, m).ca); })]}, TBL, {styles: {fontSize: 8, cellPadding: 1.8, halign: 'center'}}));
     Y = doc.lastAutoTable.finalY + 7;
 
     /* 3. Autres objectifs */
     var s = DB.settings || {}, pa = (s.primeActifs || {})[y] || {}, pf = (s.primeFidele || {})[y] || {}, pm = (s.primeMarge || {})[y] || {};
     var pac = (pa.coms || {})[com] || {}, pfc = (pf.coms || {})[com] || {};
     var autres = [];
-    if(ref !== null) autres.push(['Taux de marge de reference (' + (+y - 1) + ')', P1(ref) + ' — objectif : le depasser']);
+    if(ref !== null) autres.push(['Taux de marge de reference (' + (+y - 1) + ')', P1(ref) + ' - objectif : le depasser']);
     if(pa.actif && nb(pac.cible)) autres.push(['Clients actifs chaque mois', 'au moins ' + nb(pac.cible) + ' clients a ' + E(typeof seuilActifVal === 'function' ? seuilActifVal() : seuilA()) + ' ou plus dans le mois']);
     if(pf.actif && nb(pfc.cible)) autres.push(['Clients fidelises sur l\'annee', 'au moins ' + nb(pfc.cible) + ' clients']);
     if(autres.length){
       titre('2. Autres objectifs');
-      doc.autoTable(Object.assign({startY: Y, body: autres.map(function(a){ return [clean(a[0]), clean(a[1])]; }), columnStyles: {0: {fontStyle: 'bold', cellWidth: 70}}}, TBL));
+      doc.autoTable(Object.assign({startY: Y, body: autres.map(function(a){ return [c2(a[0]), c2(a[1])]; }), columnStyles: {0: {fontStyle: 'bold', cellWidth: 70}}}, TBL));
       Y = doc.lastAutoTable.finalY + 7;
     }
 
@@ -254,15 +258,15 @@
     var crit = (DB.primes.criteres || []).filter(function(c){ return c.actif !== false && (+c.montant || 0) > 0; });
     var princ = crit.find(function(c){ return c.type === 'ca'; }), sec = crit.filter(function(c){ return c !== princ; });
     if(gate.actif){
-      para('Etape 1 — La porte : l\'objectif CA du mois. Chaque mois, les primes ne sont dues que si le chiffre d\'affaires du mois atteint au moins ' + seuilG + ' % de l\'objectif du mois. En dessous, aucune prime n\'est due pour ce mois, quels que soient les autres resultats.', {after: 3});
+      para('Etape 1 - La porte : l\'objectif CA du mois. Chaque mois, les primes ne sont dues que si le chiffre d\'affaires du mois atteint au moins ' + seuilG + ' % de l\'objectif du mois. En dessous, aucune prime n\'est due pour ce mois, quels que soient les autres resultats.', {after: 3});
     }
-    if(princ){ var dp = descCrit(princ); para('Etape 2 — La prime principale. ' + dp.txt + '.', {after: 3}); }
+    if(princ){ var dp = descCrit(princ); para('Etape 2 - La prime principale. ' + dp.txt + '.', {after: 3}); }
     if(sec.length){
-      para('Etape 3 — Les primes secondaires, debloquees uniquement quand la porte est franchie :', {after: 1});
+      para('Etape 3 - Les primes secondaires, debloquees uniquement quand la porte est franchie :', {after: 1});
       sec.forEach(function(c){ puce(descCrit(c).txt); });
     }
     if(pa.actif && nb(pac.cible) && nb(pac.montant)){
-      puce('Clients actifs : au moins ' + nb(pac.cible) + ' clients ayant commande ' + E(seuilA()) + ' ou plus dans le mois — ' + E(nb(pac.montant)) + ' (tout ou rien).');
+      puce('Clients actifs : au moins ' + nb(pac.cible) + ' clients ayant commande ' + E(seuilA()) + ' ou plus dans le mois - ' + E(nb(pac.montant)) + ' (tout ou rien).');
     }
     Y += 2;
     var mont = crit.reduce(function(t, c){ return t + (+c.montant || 0); }, 0) + (pa.actif && nb(pac.montant) ? nb(pac.montant) : 0);
@@ -272,14 +276,14 @@
     if(ref !== null && (nb(rg.montant) || (rg.mode === 'grille' && (rg.grille || []).some(function(l){ return nb(l.montant); })))){
       if(rg.mode === 'grille'){
         var g = (rg.grille || []).filter(function(l){ return nb(l.pts) && nb(l.montant) !== null; });
-        annu.push('Prime marge : selon les points de marge gagnes par rapport a ' + P1(ref) + ' — ' + g.map(function(l){ return '+' + l.pts + ' pt : ' + E(+l.montant); }).join(', ') + (nb(rg.plafond) ? ' (plafond ' + E(+rg.plafond) + ')' : '') + '.');
+        annu.push('Prime marge : selon les points de marge gagnes par rapport a ' + P1(ref) + ' - ' + g.map(function(l){ return '+' + l.pts + ' pt : ' + E(+l.montant); }).join(', ') + (nb(rg.plafond) ? ' (plafond ' + E(+rg.plafond) + ')' : '') + '.');
       } else {
         annu.push('Prime marge : ' + E(nb(rg.montant)) + ' par tranche de ' + (nb(rg.pas) || 1) + ' point de marge gagne par rapport a ' + P1(ref) + ' (taux de l\'annee entiere)' + (nb(rg.plafond) ? ', plafonnee a ' + E(+rg.plafond) : '') + '. Aucune prime si la marge baisse.');
       }
     }
     if(pf.actif && nb(pfc.cible) && nb(pfc.montant)) annu.push('Prime clients fidelises : ' + E(nb(pfc.montant)) + ' si au moins ' + nb(pfc.cible) + ' clients ont commande ' + E(seuilA()) + ' ou plus chaque mois depuis leur premiere commande de ' + E(seuilA()) + ' de l\'annee, sans aucun mois rate jusqu\'en decembre' + (nb(pf.minMois) ? ' (au moins ' + nb(pf.minMois) + ' mois)' : '') + '.');
     if(annu.length){
-      para('Etape 4 — Les primes de fin d\'annee' + (gate.actif ? ', dues uniquement si l\'objectif CA annuel est atteint a ' + seuilG + ' % au 31 decembre' : '') + ' :', {after: 1});
+      para('Etape 4 - Les primes de fin d\'annee' + (gate.actif ? ', dues uniquement si l\'objectif CA annuel est atteint a ' + seuilG + ' % au 31 decembre' : '') + ' :', {after: 1});
       annu.forEach(puce);
     }
 
@@ -288,7 +292,7 @@
     var oEx = +objMois(com, mEx).ca || 0;
     if(oEx){
       titre((autres.length ? '4' : '3') + '. Exemples avec tes objectifs');
-      var nom = clean(monthLabel(mEx).split(' ')[0]);
+      var nom = c2(monthLabel(mEx).split(' ')[0]);
       var ok = Math.ceil(oEx * Math.max(seuilG, 100) / 100 / 100) * 100, ko = Math.floor(oEx * (seuilG || 100) / 100 * 0.9 / 100) * 100;
       para('En ' + nom + ', ton objectif est de ' + E(oEx) + '. Avec ' + E(ok) + ' de CA, la porte est franchie : tu touches la prime principale' + (princ ? ' (' + E(+princ.montant) + ')' : '') + ' et les primes secondaires selon tes resultats du mois. Avec ' + E(ko) + ', la porte n\'est pas franchie : aucune prime pour ' + nom + ', meme si tu as ouvert des clients ou fait beaucoup de visites.');
       if(annu.length && ref !== null && rg.mode !== 'grille' && nb(rg.montant)){
@@ -307,7 +311,7 @@
 
     /* 7. Signatures */
     if(Y > 245){ doc.addPage(); Y = 24; } else Y += 4;
-    var xs = [14, 76, 138], t = [clean(co.nom) + ' (lu et approuve)', 'Responsable commercial', 'Direction'];
+    var xs = [14, 76, 138], t = [c2(co.nom) + ' (lu et approuve)', 'Responsable commercial', 'Direction'];
     doc.setFontSize(8.5); doc.setTextColor(60,70,90);
     xs.forEach(function(x, i){ doc.setDrawColor(180,190,205); doc.rect(x, Y, 58, 30); doc.text(t[i], x + 3, Y + 5); doc.text('Date :', x + 3, Y + 12); doc.text('Signature :', x + 3, Y + 18); });
   }
