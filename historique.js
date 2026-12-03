@@ -177,11 +177,12 @@
     var yP = String(+yN - 1), out = {}, G = groupes(yN);
     Object.keys(G).forEach(function(k){
       var g = G[k]; if(!g.owner) return;
-      var com = commercialDe(g.owner, yN) || g.owner.commercial;
-      var o = out[com] || (out[com] = {});
+      /* Propriétaire au même mois de l'exercice yN : un transfert en cours d'année coupe le N-1 au même mois. */
+      var comM = {}; MM.forEach(function(x){ comM[x] = (typeof commercialDeMois === 'function' ? commercialDeMois(g.owner, yN + '-' + x) : commercialDe(g.owner, yN)) || g.owner.commercial; });
       toutes(g).forEach(function(f){
         MM.forEach(function(x){
           var m = yP + '-' + x, ca = caClientMois(f, m); if(!ca) return;
+          var o = out[comM[x]] || (out[comM[x]] = {});
           var r = o[m] || (o[m] = {ca:0, marge:0});
           var t = tauxF(f, m);
           r.ca += ca; r.marge += t ? ca * t.t / 100 : 0;
@@ -207,11 +208,11 @@
     var add = function(com, m, ca, mg){ var o = out[com] || (out[com] = {}); var r = o[m] || (o[m] = {ca:0, marge:0}); r.ca += ca; r.marge += mg; };
     Object.keys(G).forEach(function(k){
       var g = G[k]; if(!g.owner || g.fiches.length < 2) return;
-      var own = commercialDe(g.owner, yN) || g.owner.commercial;
+      var cdm = function(c, m){ return (typeof commercialDeMois === 'function' ? commercialDeMois(c, m) : commercialDe(c, yN)) || c.commercial; };
       g.fiches.forEach(function(f){
-        var fc = commercialDe(f, yN) || f.commercial; if(!fc || fc === own) return;
         MM.forEach(function(x){
-          var m = yN + '-' + x, v = +((f.caByMonth || {})[m]) || 0; if(!v) return;
+          var m = yN + '-' + x, own = cdm(g.owner, m), fc = cdm(f, m); if(!fc || fc === own) return;
+          var v = +((f.caByMonth || {})[m]) || 0; if(!v) return;
           if(!estOff(fc, m) || !estOff(own, m)) return;
           var t = tauxF(f, m), mg = t ? v * t.t / 100 : 0;
           add(own, 'N|' + m, v, mg); add(fc, yP + '-' + x, v, mg);
@@ -271,9 +272,10 @@
       var estOff = function(c, m){ var k = c + '|' + m; if(!(k in off)){ try{ off[k] = stats(c, m).source === 'officiel'; }catch(e){ off[k] = false; } } return off[k]; };
       Object.keys(G).forEach(function(k){
         var g = G[k]; if(!g.owner) return;
-        var own = commercialDe(g.owner, yN) || g.owner.commercial, n = 0, p = 0, autres = [];
+        var cdm = function(c){ return (typeof commercialDeMois === 'function' ? commercialDeMois(c, mN) : commercialDe(c, yN)) || c.commercial; };
+        var own = cdm(g.owner), n = 0, p = 0, autres = [];
         g.fiches.forEach(function(f){
-          var fc = commercialDe(f, yN) || f.commercial, v = +((f.caByMonth || {})[mN]) || 0;
+          var fc = cdm(f), v = +((f.caByMonth || {})[mN]) || 0;
           if(fc === com) n += v;
           if(fc !== own && v && estOff(fc, mN) && estOff(own, mN)){
             if(own === com){ n += v; autres.push({com: fc, ca: v}); }

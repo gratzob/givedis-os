@@ -78,7 +78,13 @@
   /* Nombre de clients actifs de com sur le mois mk, périmètre yP (exercice de mk par défaut). */
   function actifsMois(com, mk, yP){
     var s = seuil(), n = 0;
-    groupes(yP || mk.slice(0,4)).forEach(function(g){ if(g.com === com && (+(g.m[mk] || 0)) >= s) n++; });
+    var yy = yP || mk.slice(0,4), memeAn = yy === mk.slice(0,4);
+    groupes(yy).forEach(function(g){
+      if((+(g.m[mk] || 0)) < s) return;
+      /* mois de l'exercice : propriétaire du mois (transferts) ; N-1 : propriétaire au même mois de l'exercice */
+      var cm = typeof commercialDeMois === 'function' && g.c.id && typeof transfertsDe === 'function' && transfertsDe(g.c.id) ? commercialDeMois(g.c, memeAn ? mk : yy + mk.slice(4)) : g.com;
+      if(cm === com) n++;
+    });
     return n;
   }
   /* Statut de fidélité d'un client sur l'année y, jugé jusqu'au mois lim inclus. */

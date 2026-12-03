@@ -661,8 +661,46 @@ function estVisiteProspection(v){
    pour que les chiffres passés restent rattachés au commercial de l'époque. */
 function pfAnnee(y){ return (DB.portefeuilles || {})[String(y)] || null; }
 function pfActif(p){ return !!p && (p.statut === 'valide' || p.statut === 'historique'); }
-/* Commercial d'un client sur l'exercice y (portefeuilles validés seulement). */
+/* Transferts de clients en cours d'année : DB.settings.transferts[id] = {client, de, vers, mois, …}.
+   À partir du mois d'effet, le client appartient au nouveau commercial ; le chiffre déjà fait reste
+   à l'ancien (il vient de ses imports compta), et les comparaisons N-1 sont coupées au même mois.
+   Les années suivantes, un portefeuille validé qui attribue explicitement le client reprend la main. */
+let TRF_IDX = null;
+function transfertsDe(id){
+  if(!TRF_IDX){
+    TRF_IDX = {};
+    const T = (DB.settings || {}).transferts || {};
+    Object.keys(T).forEach(k => { const t = T[k]; if(!t || t.annule || !t.client || !t.mois || !t.vers) return; (TRF_IDX[t.client] = TRF_IDX[t.client] || []).push(Object.assign({id:k}, t)); });
+    Object.values(TRF_IDX).forEach(l => l.sort((a,b) => a.mois.localeCompare(b.mois)));
+  }
+  return TRF_IDX[id] || null;
+}
+/* Commercial d'un client au mois mk (AAAA-MM). */
+function commercialDeMois(c, mk){
+  if(!c) return null;
+  mk = String(mk);
+  const y = mk.slice(0,4), base = commercialDeBase(c, y);
+  const T = c.id ? transfertsDe(c.id) : null;
+  if(!T) return base;
+  let t = null; for(const x of T){ if(x.mois <= mk) t = x; }
+  if(!t) return base;
+  if(t.mois.slice(0,4) !== y){
+    const p = pfAnnee(y);
+    if(pfActif(p) && p.statut === 'valide' && p.affect && p.affect[c.id] && String(p.valideLe || '') > String(t.le || '')) return base;
+  }
+  return t.vers;
+}
+/* Commercial d'un client sur l'exercice y : sa situation au mois en cours (exercice en cours),
+   en décembre (exercice passé) ou en janvier (exercice à venir). */
 function commercialDe(c, y){
+  if(!c) return null;
+  y = String(y || YEAR).slice(0,4);
+  if(!c.id || !transfertsDe(c.id)) return commercialDeBase(c, y);
+  const cur = todayISO().slice(0,4);
+  return commercialDeMois(c, y < cur ? y + '-12' : y > cur ? y + '-01' : curMonth());
+}
+/* Commercial d'un client sur l'exercice y (portefeuilles validés seulement), hors transferts. */
+function commercialDeBase(c, y){
   if(!c) return null;
   y = String(y || YEAR).slice(0,4);
   const pf = DB.portefeuilles || {};
@@ -794,7 +832,7 @@ function renderShell(){
 }
 
 function render(){
-  VIS_CA_IDX = null; NOM_IDX = null; NV12 = null;
+  VIS_CA_IDX = null; NOM_IDX = null; NV12 = null; TRF_IDX = null;
   Object.values(CHARTS).forEach(c => { try{ c.destroy(); }catch(e){} });
   CHARTS = {};
   if(!NAV[SPACE]) SPACE = 'pilotage';
@@ -1350,7 +1388,7 @@ function moisNouveauAncien(c, y){
   return null;
 }
 function nouveauxDuMois(com, mk){
-  return DB.clients.filter(c => commercialDe(c, String(mk).slice(0,4)) === com && moisNouveau(c, String(mk).slice(0,4)) === mk);
+  return DB.clients.filter(c => commercialDeMois(c, mk) === com && moisNouveau(c, String(mk).slice(0,4)) === mk);
 }
 /* Gros nouveaux clients (1re commande ≥ seuil, 800 € par défaut) retenus pour la prime.
    Il faut au moins 3 nouveaux comptes dans le mois : les 2 premiers servent de seuil
@@ -1966,7 +2004,7 @@ const trajHtml = dashObjectifHtml(yN, yP) + dashSuiviHtml(yN, yP);
   const moisOptions = monthsOfYear(yN).map(m => `<option value="${m}" ${m===mkCom?'selected':''}>${monthLabel(m)}</option>`).join('');
 
   const topClientsHtml = ACTIFS().map(c => {
-    const top = DB.clients.filter(cl=>commercialDe(cl, mkCom.slice(0,4))===c.id)
+    const top = DB.clients.filter(cl=>commercialDeMois(cl, mkCom)===c.id)
       .map(cl=>({nom:cl.nom, ca:(cl.caByMonth||{})[mkCom]||0}))
       .filter(x=>x.ca>0)
       .sort((a,b)=>b.ca-a.ca)
@@ -5300,18 +5338,19 @@ if(fbsDisponible()){
 <script src="reunion.js?v=20261127h"></script>
 <script src="portefeuilles.js?v=20261127h"></script>
 <script src="sauvegarde.js?v=20261127h"></script>
-<script src="sync-drive.js?v=20261203d"></script>
+<script src="sync-drive.js?v=20261203e"></script>
 <script src="fiche-client.js?v=20261127h"></script>
-<script src="historique.js?v=20261127h"></script>
+<script src="historique.js?v=20261203a"></script>
 <script src="ecart-detail.js?v=20261130a"></script>
 <script src="bilan.js?v=20261130a"></script>
 <script src="primemarge.js?v=20261203b"></script>
-<script src="actifs.js?v=20261203a"></script>
+<script src="actifs.js?v=20261203b"></script>
 <script src="renta3.js?v=20261203a"></script>
 <script src="simulateur.js?v=20261203b"></script>
 <script src="cloture.js?v=20261203a"></script>
 <script src="feuille.js?v=20261203a"></script>
+<script src="transferts.js?v=20261203a"></script>
 <script src="alertes.js?v=20261203a"></script>
-<script src="journal.js?v=20261203c"></script>
+<script src="journal.js?v=20261203d"></script>
 </body>
 </html>

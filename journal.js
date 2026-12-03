@@ -36,7 +36,7 @@
     return JSON.parse(JSON.stringify({
       oa: o.annuel || {}, om: o.mensuel || {}, or: o.reglage || {},
       crit: crit, gate: p.gate || {}, prorata: !!p.proratisation,
-      pm: s.primeMarge || {}, pa: s.primeActifs || {}, pf: s.primeFidele || {}, clo: (function(){ var o = {}; Object.keys(s.clotures || {}).forEach(function(k){ var c = s.clotures[k]; o[k] = c && c.rouvert ? 'rouvert' : 'cloture'; }); return o; })(), cout: {defaut: r.coutDefaut, couts: r.couts || {}, taux: r.tauxMarge},
+      pm: s.primeMarge || {}, pa: s.primeActifs || {}, pf: s.primeFidele || {}, tr: (function(){ var o = {}; Object.keys(s.transferts || {}).forEach(function(k){ var t = s.transferts[k]; if(t) o[k] = (t.nom || t.client) + ' : ' + nom(t.de) + ' -> ' + nom(t.vers) + ' des ' + t.mois + (t.annule ? ' (annule)' : ''); }); return o; })(), clo: (function(){ var o = {}; Object.keys(s.clotures || {}).forEach(function(k){ var c = s.clotures[k]; o[k] = c && c.rouvert ? 'rouvert' : 'cloture'; }); return o; })(), cout: {defaut: r.coutDefaut, couts: r.couts || {}, taux: r.tauxMarge},
       seuils: {nouveau: s.seuilNouveau, regle12: s.regleNouveauDepuis, actif: s.seuilActif},
       pf: pf, off: DB.officiels || {}, eq: eq
     }));
@@ -77,6 +77,7 @@
     if(t === 'pm') return {cat:'Prime marge', quoi:'Prime marge ' + s[1] + ' : ' + s.slice(2).map(function(k){ return /^\d+$/.test(k) ? 'ligne ' + (+k + 1) : DB.commerciaux.some(function(c){ return c.id === k; }) ? nom(k) : champ(k); }).join(' › ')};
     if(t === 'pa' || t === 'pf') return {cat: t === 'pa' ? 'Prime clients actifs' : 'Prime fidélité', quoi:(t === 'pa' ? 'Prime clients actifs ' : 'Prime fidélité ') + s[1] + ' : ' + s.slice(2).filter(function(k){ return k !== 'coms'; }).map(function(k){ return DB.commerciaux.some(function(c){ return c.id === k; }) ? nom(k) : k === 'minMois' ? 'mois minimum' : champ(k); }).join(' › ')};
     if(t === 'clo') return {cat:'Clôtures', quoi: s[1].length === 4 ? 'Exercice ' + s[1] + ' (primes annuelles)' : 'Primes de ' + mois(s[1])};
+    if(t === 'tr') return {cat:'Transferts', quoi:'Transfert de client'};
     if(t === 'cout') return {cat:'Rentabilité', quoi: s[1] === 'couts' ? 'Coût mensuel — ' + nom(s[2]) : s[1] === 'defaut' ? 'Coût mensuel par défaut' : 'Taux de marge de repli'};
     if(t === 'seuils') return {cat:'Réglages', quoi: s[1] === 'nouveau' ? 'Seuil de 1re commande d\'un nouveau client' : s[1] === 'regle12' ? 'Exercice de départ de la règle des 12 mois' : 'Seuil du client actif'};
     if(t === 'pf') return s[2] === 'affect' ? {cat:'Portefeuilles', quoi:'Portefeuille ' + s[1] + ' : ' + client(s[3]), pf:true} : {cat:'Portefeuilles', quoi:'Portefeuille ' + s[1] + ' : ' + champ(s[2])};
