@@ -1508,6 +1508,16 @@ function calcPrime(com, mk){
   const potentiel = P.criteres.filter(c=>c.actif!==false).reduce((s,c)=>s+(+c.montant||0),0);
   return {st, obj, lignes, total, potentiel, gateOk, gateVal, gateSeuil, gateActif: !!(P.gate&&P.gate.actif)};
 }
+/* Porte annuelle des primes de fin d'année (prime marge, prime fidélité) : l'objectif CA
+   annuel doit être atteint au même seuil que la porte mensuelle (100 % par défaut).
+   Porte désactivée dans les règles de prime → toujours ouverte. */
+function porteAnnuelle(com, y){
+  const P = DB.primes || {}, actif = !!(P.gate && P.gate.actif);
+  const seuil = actif ? (+P.gate.seuil || 0) : 0;
+  const objCA = +objAn(com, y).ca || 0, ca = ytd(com, String(y), 12).ca;
+  const val = objCA ? ca / objCA * 100 : 0;
+  return {actif, seuil, objCA, ca, val, ok: !actif || (objCA > 0 && val >= seuil)};
+}
 function fmtCrit(c, v){
   if(['ca','marge'].includes(c.type)) return eur(v);
   if(['txmarge','txtransfo','txobjectif'].includes(c.type)) return pct(v);
@@ -5266,13 +5276,14 @@ if(fbsDisponible()){
 <script src="reunion.js?v=20261127h"></script>
 <script src="portefeuilles.js?v=20261127h"></script>
 <script src="sauvegarde.js?v=20261127h"></script>
-<script src="sync-drive.js?v=20261203b"></script>
+<script src="sync-drive.js?v=20261203c"></script>
 <script src="fiche-client.js?v=20261127h"></script>
 <script src="historique.js?v=20261127h"></script>
 <script src="ecart-detail.js?v=20261130a"></script>
 <script src="bilan.js?v=20261130a"></script>
-<script src="primemarge.js?v=20261203a"></script>
+<script src="primemarge.js?v=20261203b"></script>
+<script src="actifs.js?v=20261203a"></script>
 <script src="alertes.js?v=20261203a"></script>
-<script src="journal.js?v=20261203a"></script>
+<script src="journal.js?v=20261203b"></script>
 </body>
 </html>

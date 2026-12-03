@@ -96,7 +96,9 @@
       var regle = c.memePourTous ? c.regle : cc.regle;
       var gain = (ref !== null && t) ? Math.round((t.taux - ref) * 100) / 100 : null;
       var res = gain !== null ? calcul(regle, gain) : {prime:null, detail: ref === null ? 'référence manquante' : 'pas encore de chiffre'};
-      return {com: com, ref: ref, refAuto: auto, refMan: refMan, t: t, gain: gain, res: res};
+      var porte = typeof porteAnnuelle === 'function' ? porteAnnuelle(com.id, y) : {ok:true, actif:false};
+      if(res.prime !== null && !porte.ok){ res = Object.assign({}, res, {primeBrute: res.prime, prime: 0, detail: 'objectif CA annuel non atteint'}); }
+      return {com: com, ref: ref, refAuto: auto, refMan: refMan, t: t, gain: gain, res: res, porte: porte};
     });
   }
 
@@ -180,7 +182,7 @@
     var enCours = y === todayISO().slice(0,4);
 
     var tableau = '<div class="tw"><table><thead><tr><th>Commercial</th><th class="num">Référence ' + yP + '</th><th class="num">Taux ' + y + '</th>'
-      + '<th class="num">Gain</th><th>Calcul</th><th class="num">Prime ' + (enCours ? 'si l\'année finissait ici' : y) + '</th><th>Prochain palier</th></tr></thead><tbody>'
+      + '<th class="num">Gain</th><th>Objectif CA ' + y + '</th><th>Calcul</th><th class="num">Prime ' + (enCours ? 'si l\'année finissait ici' : y) + '</th><th>Prochain palier</th></tr></thead><tbody>'
       + L.map(function(l){
           var g = l.gain;
           var col = g === null ? 'var(--ink3)' : g > 0 ? 'var(--ok)' : g < 0 ? 'var(--bad)' : 'var(--ink3)';
@@ -189,11 +191,12 @@
             + '<td class="num mono">' + (l.ref !== null ? pct(l.ref) : '—') + (l.refMan !== null ? '<div class="hint">saisie à la main</div>' : '') + '</td>'
             + '<td class="num mono" style="font-weight:600">' + (l.t ? pct(l.t.taux) : '—') + (l.t ? '<div class="hint">' + eur(l.t.marge) + ' / ' + eur(l.t.ca) + '</div>' : '') + '</td>'
             + '<td class="num mono" style="color:' + col + ';font-weight:600">' + (g !== null ? fmtPt(g) : '—') + '</td>'
-            + '<td class="hint">' + esc(l.res.detail || '') + '</td>'
+            + '<td>' + (!l.porte.actif ? '<span class="tag mute">porte désactivée</span>' : l.porte.objCA ? '<span class="tag ' + (l.porte.ok ? 'ok' : 'bad') + '">' + pct(l.porte.val) + '</span><div class="hint">seuil ' + l.porte.seuil + ' %</div>' : '<span class="tag bad">objectif non saisi</span>') + '</td>'
+            + '<td class="hint">' + esc(l.res.detail || '') + (l.res.primeBrute ? '<div>sinon ' + eur(l.res.primeBrute) + '</div>' : '') + '</td>'
             + '<td class="num mono" style="color:var(--acc2);font-weight:700">' + (l.res.prime !== null ? eur(l.res.prime) : '<span class="tag mute">à définir</span>') + '</td>'
             + '<td class="hint">' + (sv && l.res.prime !== null ? 'encore ' + fmtPt(Math.round(sv.pts * 100) / 100).replace('+','') + ' → ' + eur(sv.montant) : '—') + '</td></tr>';
         }).join('')
-      + '</tbody><tfoot><tr style="border-top:2px solid var(--line2)"><td style="font-weight:600" colspan="5">Total équipe</td>'
+      + '</tbody><tfoot><tr style="border-top:2px solid var(--line2)"><td style="font-weight:600" colspan="6">Total équipe</td>'
       + '<td class="num mono" style="color:var(--acc2);font-weight:700">' + (defini ? eur(total) : '—') + '</td><td></td></tr></tfoot></table></div>';
 
     var refs = '<div class="grid g2">' + AVEC_OBJ().map(function(com){
@@ -212,7 +215,7 @@
     return '<div class="card">'
       + '<div class="card-h"><div><div class="eyebrow">Prime de fin d\'année · exercice ' + y + '</div><h3>Prime sur la progression de la marge</h3></div>'
       +   '<span class="tag ' + (defini ? 'ok' : 'mute') + '">' + (defini ? 'règles définies' : 'montants à définir') + '</span></div>'
-      + '<p class="hint" style="margin-bottom:14px">La prime récompense les points de marge gagnés par chaque portefeuille sur l\'année ' + y + ' par rapport à son taux ' + yP + '. Taux = marge totale ÷ CA total de l\'année (moyenne pondérée), avec les mêmes règles que le tableau de bord. Aucune prime si la marge baisse.'
+      + '<p class="hint" style="margin-bottom:14px">La prime récompense les points de marge gagnés par chaque portefeuille sur l\'année ' + y + ' par rapport à son taux ' + yP + '. Taux = marge totale ÷ CA total de l\'année (moyenne pondérée), avec les mêmes règles que le tableau de bord. Aucune prime si la marge baisse. Comme toutes les primes, elle n\'est due que si l\'objectif CA annuel est atteint (même seuil que la porte des primes mensuelles).'
       +   (enCours ? ' L\'année n\'étant pas finie, la prime affichée est celle qui serait due si l\'année s\'arrêtait aujourd\'hui.' : '') + '</p>'
       + tableau
       + '</div>'
