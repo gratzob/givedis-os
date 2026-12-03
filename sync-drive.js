@@ -124,7 +124,7 @@
       else if(String(r.updatedAt || '') > String(DB.reunions[i].updatedAt || '')){ DB.reunions[i] = copie(r); n.reunions++; }
     });
     /* le reste : on complète sans rien écraser */
-    ['officiels','objectifs','portefeuilles','comptesRendus','direction','historique'].forEach(function(k){
+    ['officiels','objectifs','portefeuilles','comptesRendus','direction','historique','journal'].forEach(function(k){
       if(R[k] && typeof R[k] === 'object'){ DB[k] = DB[k] || {}; completer(DB[k], R[k], n); }
     });
     if(R.settings){
@@ -145,6 +145,7 @@
     if(s){ y.settings = {}; Object.keys(s).forEach(function(k){ if(k !== 'google' && k !== 'lecture') y.settings[k] = s[k]; }); } return JSON.stringify(y); };
   function fusionner(data, t){
     var n = fusion(data);
+    if(typeof window.journalResync === 'function') window.journalResync();   /* journal : changements venus de l'autre appareil, non rejournalisés */
     /* Ce qui est ici et manque au Drive (ex. une réunion plus récente ici) doit repartir. */
     var aEnvoyer = sansReglages(DB) !== sansReglages(data);
     setVu(t);

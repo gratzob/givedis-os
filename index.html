@@ -794,7 +794,7 @@ function renderShell(){
 }
 
 function render(){
-  VIS_CA_IDX = null; NOM_IDX = null;
+  VIS_CA_IDX = null; NOM_IDX = null; NV12 = null;
   Object.values(CHARTS).forEach(c => { try{ c.destroy(); }catch(e){} });
   CHARTS = {};
   if(!NAV[SPACE]) SPACE = 'pilotage';
@@ -1294,8 +1294,48 @@ function ficheMagasinDe(c, y){
 }
 function clientDuMagasin(c, y){ return !!ficheMagasinDe(c, y); }
 
+/* Règle des 12 mois (à partir de l'exercice regleNouveauDepuis(), 2027 par défaut) :
+   un client est nouveau le mois de sa 1re commande de l'année, si elle dépasse le seuil
+   (250 €) ET qu'il n'a rien commandé dans les 12 mois d'avant — toutes ses fiches et
+   l'historique compta confondus. Avant cet exercice, l'ancienne règle reste appliquée
+   (chiffres et primes déjà calculés inchangés) ; moisNouveau12 sert alors « pour information ». */
+function regleNouveauDepuis(){ const v = (DB.settings||{}).regleNouveauDepuis; return v ? String(v) : '2027'; }
+let NV12 = null; /* cache par rendu */
+function achatsClient(c, y){
+  let t = null;
+  try{ if(window.HIST && HIST.actif && HIST.actif() && HIST.moisGroupe) t = HIST.moisGroupe(c, y); }catch(e){ t = null; }
+  return t || c.caByMonth || {};
+}
+function moisDecale(m, n){ const d = new Date(+m.slice(0,4), +m.slice(5,7) - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0'); }
+function moisNouveau12(c, y){
+  if(!enCompta(c)) return null;
+  if(clientDuMagasin(c, y)) return null;
+  y = String(y);
+  const k = (c.id || c.nomKey) + '|' + y;
+  if(!NV12) NV12 = {};
+  if(k in NV12) return NV12[k];
+  let res = null;
+  const lim = y === todayISO().slice(0,4) ? curMonth() : y + '-12';
+  const tout = achatsClient(c, y);
+  for(const m of monthsOfYear(y)){
+    if(m > lim) break;
+    const ca = caClientMois(c, m);
+    if(ca > 0){
+      let avant = false;
+      for(let i = 1; i <= 12 && !avant; i++){ const mm = moisDecale(m, -i); if((+tout[mm] || 0) > 0 || caClientMois(c, mm) > 0) avant = true; }
+      res = (!avant && ca > seuilNouveau()) ? m : null;
+      break;
+    }
+  }
+  NV12[k] = res;
+  return res;
+}
 /* Mois (AAAA-MM) où le client devient nouveau compte sur l'exercice y, ou null. */
 function moisNouveau(c, y){
+  if(String(y) >= regleNouveauDepuis()) return moisNouveau12(c, y);
+  return moisNouveauAncien(c, y);
+}
+function moisNouveauAncien(c, y){
   if(!enCompta(c)) return null;   /* absent du fichier compta : reste un prospect */
   if(clientDuMagasin(c, y)) return null; /* client du magasin : CA seulement, jamais nouveau compte */
   y = String(y);
@@ -2592,6 +2632,30 @@ function saveOfficiels(){
 }
 
 /* ---------- Nouveaux clients ---------- */
+/* Exercice antérieur à la règle des 12 mois : ce que donnerait la nouvelle règle, pour information. */
+function noteNouveaux12(y, nvx){
+  const vrais = nvx.filter(c => moisNouveau12(c, y));
+  const faux = nvx.filter(c => !moisNouveau12(c, y));
+  const parCom = ACTIFS().map(co => {
+    const l = nvx.filter(c => commercialDe(c, y) === co.id);
+    return {co, n: l.length, v: l.filter(c => moisNouveau12(c, y)).length};
+  }).filter(x => x.n);
+  return `<div class="card" style="border-left:4px solid var(--warn)">
+    <div class="card-h"><div><div class="eyebrow">Pour information · nouvelle règle à partir de ${regleNouveauDepuis()}</div>
+      <h3>${vrais.length} vrais nouveaux clients sur ${nvx.length} comptés en ${y}</h3></div>
+      <button class="btn ghost sm" onclick="window.__nv12=!window.__nv12;render()">${window.__nv12?'Masquer':'Voir'} la liste</button></div>
+    <p class="hint">Avec la règle des 12 mois (première commande de plus de ${eur(seuilNouveau())} après au moins 12 mois sans commande), ${faux.length} des clients comptés nouveaux en ${y} n'en seraient pas : ils avaient commandé dans les 12 mois précédents. Les chiffres et les primes ${y} restent calculés avec l'ancienne règle.</p>
+    <div class="grid g4" style="margin-top:10px">${parCom.map(x => `<div class="kpi"><div class="lab">${esc(x.co.nom)}</div><div class="val">${x.v} <span style="font-size:14px;color:var(--ink3)">/ ${x.n}</span></div><div class="sub">selon la nouvelle règle</div></div>`).join('')}</div>
+    ${window.__nv12 ? `<div class="tw" style="margin-top:12px"><table><thead><tr><th>Client</th><th>Commercial</th><th>Compté nouveau en</th><th>Nouvelle règle</th><th>Dernier achat avant</th></tr></thead><tbody>${
+      nvx.slice().sort((a,b)=>a.nom.localeCompare(b.nom)).map(c => {
+        const m = moisNouveau(c, y), ok = moisNouveau12(c, y), t = achatsClient(c, y);
+        const der = Object.keys(t).filter(k => k < m && (+t[k]||0) > 0).sort().pop();
+        return `<tr><td><strong>${esc(c.nom)}</strong></td><td>${esc(whoName(commercialDe(c, y)))}</td><td>${monthLabel(m)}</td>
+          <td>${ok ? '<span class="tag ok">nouveau</span>' : '<span class="tag mute">déjà client</span>'}</td>
+          <td class="hint">${der ? monthLabel(der) : '—'}</td></tr>`;
+      }).join('')}</tbody></table></div>` : ''}
+  </div>`;
+}
 VIEWS['performance:nouveaux'] = () => {
   const y = YEAR, ms = monthsOfYear(y);
   const nvx = listeNouveaux(y);
@@ -2607,6 +2671,8 @@ VIEWS['performance:nouveaux'] = () => {
     <div class="kpi info"><div class="lab">Ce mois</div><div class="val">${nvx.filter(c=>moisNouveau(c,y)===curMonth()).length}</div><div class="sub">${monthLabel(curMonth())}</div></div>
     <div class="kpi ${auSeuil?'ok':'bad'}"><div class="lab">Au-dessus de ${seuil?eur(seuil):'—'}</div><div class="val">${auSeuil}</div><div class="sub">critère de prime</div></div>
   </div>
+
+  ${y < regleNouveauDepuis() ? noteNouveaux12(y, nvx) : `<div class="note" style="margin-bottom:16px">Règle appliquée depuis ${regleNouveauDepuis()} : un client est nouveau s'il passe une première commande de plus de ${eur(seuilNouveau())} après <strong>au moins 12 mois sans aucune commande</strong> (toutes ses fiches et l'historique compta confondus).</div>`}
 
   <div class="card">
     <div class="card-h"><div><div class="eyebrow">Saisie manuelle</div><h3>Déclarer un nouveau client</h3></div></div>
@@ -5180,11 +5246,13 @@ if(fbsDisponible()){
 <script src="reunion.js?v=20261127h"></script>
 <script src="portefeuilles.js?v=20261127h"></script>
 <script src="sauvegarde.js?v=20261127h"></script>
-<script src="sync-drive.js?v=20261203a"></script>
+<script src="sync-drive.js?v=20261203b"></script>
 <script src="fiche-client.js?v=20261127h"></script>
 <script src="historique.js?v=20261127h"></script>
 <script src="ecart-detail.js?v=20261130a"></script>
 <script src="bilan.js?v=20261130a"></script>
 <script src="primemarge.js?v=20261203a"></script>
+<script src="alertes.js?v=20261203a"></script>
+<script src="journal.js?v=20261203a"></script>
 </body>
 </html>
