@@ -255,3 +255,11 @@
     };
   }
 })();
+
+/* Le premier écran est dessiné avant le chargement de tous les modules (bandeau d'alertes,
+   blocs, historique 2025…) : on le redessine une fois la page entièrement chargée. */
+(function(){
+  function redessiner(){ try{ if(typeof render === 'function' && typeof DB !== 'undefined' && DB) render(); }catch(e){ console.warn('rendu après chargement', e); } }
+  if(document.readyState === 'complete') setTimeout(redessiner, 0);
+  else window.addEventListener('load', function(){ setTimeout(redessiner, 0); });
+})();
