@@ -1,7 +1,7 @@
 window.save=function(){};
 window.moisNouveauAncien = window.moisNouveauAncien || moisNouveau;
 function regleNouveauDepuis(){ const v = (DB.settings||{}).regleNouveauDepuis; return v ? String(v) : '2027'; }
-var NV12 = null; /* cache par rendu */
+
 function achatsClient(c, y){
   let t = null;
   try{ if(window.HIST && HIST.actif && HIST.actif() && HIST.moisGroupe) t = HIST.moisGroupe(c, y); }catch(e){ t = null; }
