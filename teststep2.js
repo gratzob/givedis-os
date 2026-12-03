@@ -280,11 +280,12 @@ function porteAnnuelle(com, y){
   function seuil(){ var s = (DB.settings || {}).seuilActif; return s != null && s !== '' && !isNaN(+s) ? +s : 250; }
   function moisDe(y){ return monthsOfYear(String(y)); }
   /* Mois jugés d'un exercice : passés ET avec des chiffres clients (import compta fait). */
-  function aDonnees(m){ var G = groupes(m.slice(0,4)); for(var i = 0; i < G.length; i++){ if(+(G[i].m[m] || 0) > 0) return true; } return false; }
-  function moisClos(y){
-    var cm = curMonth(); return moisDe(y).filter(function(m){ return m < cm && aDonnees(m); });
+  /* Par portefeuille : un import compta peut être fait pour le magasin et pas encore pour les itinérants. */
+  function aDonnees(m, com){ var G = groupes(m.slice(0,4)); for(var i = 0; i < G.length; i++){ if((!com || G[i].com === com) && +(G[i].m[m] || 0) > 0) return true; } return false; }
+  function moisClos(y, com){
+    var cm = curMonth(); return moisDe(y).filter(function(m){ return m < cm && aDonnees(m, com); });
   }
-  function estJuge(m){ return m < curMonth() && aDonnees(m); }
+  function estJuge(m, com){ return m < curMonth() && aDonnees(m, com); }
   function personnes(){
     return DB.commerciaux.filter(function(c){ return c.actif !== false && c.id !== (window.HIST && HIST.COM); });
   }
@@ -331,12 +332,12 @@ function porteAnnuelle(com, y){
     }
     return {debut: debut, rate: rate, nbMois: nbm, statut: debut === null ? 'hors' : rate ? 'sorti' : 'encourse'};
   }
-  function limiteFidelite(y){
-    var cl = moisClos(y);
+  function limiteFidelite(y, com){
+    var cl = moisClos(y, com);
     return cl.length ? cl[cl.length - 1] : null;
   }
   function fideles(com, y){
-    var lim = limiteFidelite(y), r = {encourse:[], sortis:[], lim: lim};
+    var lim = limiteFidelite(y, com), r = {encourse:[], sortis:[], lim: lim};
     if(!lim) return r;
     groupes(y).forEach(function(g){
       if(g.com !== com) return;
@@ -432,20 +433,22 @@ function porteAnnuelle(com, y){
     if(S.com && !pers.some(function(p){ return p.id === S.com; })) S.com = '';
     var vis = S.com ? pers.filter(function(p){ return p.id === S.com; }) : pers;
     var clos = moisClos(y);
-    if(!S.mois || S.mois.slice(0,4) !== y) S.mois = clos.length ? clos[clos.length - 1] : y + '-01';
+    if(!S.mois || S.mois.slice(0,4) !== y){ var cl0 = moisClos(y, vis[0].id); S.mois = cl0.length ? cl0[cl0.length - 1] : (clos.length ? clos[clos.length - 1] : y + '-01'); }
 
     /* 1. Mois par mois, N face à N-1 (même portefeuille) */
     var ms = moisDe(y);
     var lignes = ms.map(function(m){
-      var mP = yP + m.slice(4), jugé = estJuge(m);
-      return '<tr' + (jugé ? '' : ' style="opacity:.5"') + '><td><strong>' + monthLabel(m) + '</strong>' + (jugé ? '' : ' <span class="hint">' + (m < curMonth() ? 'en attente d\'import compta' : m === curMonth() ? 'en cours' : '') + '</span>') + '</td>'
+      var mP = yP + m.slice(4), unJuge = vis.some(function(p){ return estJuge(m, p.id); });
+      return '<tr' + (unJuge ? '' : ' style="opacity:.5"') + '><td><strong>' + monthLabel(m) + '</strong>' + (m === curMonth() ? ' <span class="hint">en cours</span>' : '') + '</td>'
         + vis.map(function(p){
+            var jugé = estJuge(m, p.id);
+            if(!jugé && m < curMonth()) return '<td class="num hint" colspan="3" style="text-align:center">en attente d\'import compta</td>';
             var a = actifsMois(p.id, m, y), b = actifsMois(p.id, mP, y), d = a - b;
             return '<td class="num mono" style="font-weight:600">' + (jugé || a ? a : '—') + '</td><td class="num mono" style="color:var(--ink3)">' + b + '</td>'
               + '<td class="num mono" style="color:' + (!jugé ? 'var(--ink3)' : d > 0 ? 'var(--ok)' : d < 0 ? 'var(--bad)' : 'var(--ink3)') + '">' + (jugé ? (d > 0 ? '+' : '') + d : '') + '</td>';
           }).join('') + '</tr>';
     }).join('');
-    var moy = function(p, an){ var l = clos.map(function(m){ return actifsMois(p.id, an + m.slice(4), y); }); return l.length ? l.reduce(function(a, b){ return a + b; }, 0) / l.length : 0; };
+    var moy = function(p, an){ var l = moisClos(y, p.id).map(function(m){ return actifsMois(p.id, an + m.slice(4), y); }); return l.length ? l.reduce(function(a, b){ return a + b; }, 0) / l.length : 0; };
     var pied = '<tr style="border-top:2px solid var(--line2)"><td style="font-weight:600">Moyenne des mois clos</td>' + vis.map(function(p){
       var a = moy(p, y), b = moy(p, yP);
       return '<td class="num mono" style="font-weight:700">' + a.toFixed(1).replace('.', ',') + '</td><td class="num mono" style="color:var(--ink3)">' + b.toFixed(1).replace('.', ',') + '</td><td class="num mono">' + (b ? evoTag(evo(a, b)) : '') + '</td>';
@@ -462,7 +465,7 @@ function porteAnnuelle(com, y){
         + '<p class="hint" style="margin-bottom:10px">Ce que les clients que chacun aura en ' + yS + ' ont donné en ' + y + ', mois par mois (mois clos). Base pour fixer la cible mensuelle de la prime clients actifs ' + yS + '.</p>'
         + '<div class="tw"><table><thead><tr><th>Portefeuille</th><th class="num">Moyenne</th><th class="num">Plus bas</th><th class="num">Plus haut</th><th class="num">' + y + ' : mois à ≥ moyenne</th></tr></thead><tbody>'
         + lp.map(function(p){
-            var l = clos.map(function(m){ return actifsMois(p.id, m, yS); });
+            var l = moisClos(y, p.id).map(function(m){ return actifsMois(p.id, m, yS); });
             if(!l.length) return '';
             var mo = l.reduce(function(a, b){ return a + b; }, 0) / l.length, mn = Math.min.apply(null, l), mx = Math.max.apply(null, l);
             return '<tr><td><strong>' + esc(p.nom) + '</strong>' + (suiviSeul(p) ? ' <span class="tag mute">magasin</span>' : '') + '</td><td class="num mono" style="font-weight:700">' + mo.toFixed(1).replace('.', ',') + '</td><td class="num mono">' + mn + '</td><td class="num mono">' + mx + '</td>'
@@ -473,7 +476,7 @@ function porteAnnuelle(com, y){
     /* 3. Liste détaillée */
     var pl = S.com ? S.com : (pers.find(function(p){ return prime(p); }) || pers[0]).id;
     var mL = S.mois, mAv = (function(){ var d = new Date(+mL.slice(0,4), +mL.slice(5,7) - 2, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); })();
-    var limF = limiteFidelite(y) || mL;
+    var limF = limiteFidelite(y, pl) || mL, closL = moisClos(y, pl);
     var GL = G.filter(function(g){ return g.com === pl; });
     var sel = GL.filter(function(g){
       var a = estActif(g, mL), b = estActif(g, mAv);
@@ -485,7 +488,7 @@ function porteAnnuelle(com, y){
     }).sort(function(a, b){ return ca(b, mL) - ca(a, mL); });
     var nbL = function(t){ return GL.filter(function(g){ var a = estActif(g, mL), b = estActif(g, mAv);
       return t === 'actifs' ? a : t === 'decroches' ? b && !a : t === 'revenus' ? a && !b : fidelite(g, y, limF).statut === 'encourse'; }).length; };
-    var reg = function(g){ var j = clos.length ? clos : [mL]; var n = j.filter(function(m){ return estActif(g, m); }).length; return n + ' / ' + j.length; };
+    var reg = function(g){ var j = closL.length ? closL : [mL]; var n = j.filter(function(m){ return estActif(g, m); }).length; return n + ' / ' + j.length; };
     var liste = '<div class="card"><div class="card-h"><div><div class="eyebrow">Détail</div><h3>Clients de ' + esc(whoName(pl)) + ' · ' + monthLabel(mL) + '</h3></div>'
       + '<div style="display:flex;gap:8px;flex-wrap:wrap">'
       + (S.com ? '' : '<select style="width:auto" onchange="caSet(\'com\',this.value)">' + pers.map(function(p){ return '<option value="' + p.id + '"' + (p.id === pl ? ' selected' : '') + '>' + esc(p.nom) + '</option>'; }).join('') + '</select>')
@@ -512,7 +515,7 @@ function porteAnnuelle(com, y){
     var resActifs = itin.map(function(p){
       var cc = pa.coms[p.id] || {}, ci = nb(cc.cible), mo = nb(cc.montant);
       return '<tr><td><strong>' + esc(p.nom) + '</strong></td>' + ms.map(function(m){
-        if(!estJuge(m)) return '<td class="num hint">' + (m < curMonth() ? 'import ?' : '—') + '</td>';
+        if(!estJuge(m, p.id)) return '<td class="num hint">' + (m < curMonth() ? 'import ?' : '—') + '</td>';
         var v = actifsMois(p.id, m, y);
         if(ci === null || mo === null) return '<td class="num mono">' + v + '</td>';
         var pr = calcPrime(p.id, m), ok = v >= ci;
