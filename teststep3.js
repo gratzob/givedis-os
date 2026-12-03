@@ -1,4 +1,43 @@
 window.save=function(){};
+window.moisNouveauAncien = window.moisNouveauAncien || moisNouveau;
+function regleNouveauDepuis(){ const v = (DB.settings||{}).regleNouveauDepuis; return v ? String(v) : '2027'; }
+var NV12 = null; /* cache par rendu */
+function achatsClient(c, y){
+  let t = null;
+  try{ if(window.HIST && HIST.actif && HIST.actif() && HIST.moisGroupe) t = HIST.moisGroupe(c, y); }catch(e){ t = null; }
+  return t || c.caByMonth || {};
+}
+function moisDecale(m, n){ const d = new Date(+m.slice(0,4), +m.slice(5,7) - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0'); }
+function moisNouveau12(c, y){
+  if(!enCompta(c)) return null;
+  if(clientDuMagasin(c, y)) return null;
+  y = String(y);
+  const k = (c.id || c.nomKey) + '|' + y;
+  if(!NV12) NV12 = {};
+  if(k in NV12) return NV12[k];
+  let res = null;
+  /* Un client = un groupe (même nom) : seule sa fiche propriétaire peut être « nouvelle ». */
+  try{ if(window.HIST && HIST.actif && HIST.actif() && HIST.estProprio && !HIST.estProprio(c, y)){ NV12[k] = null; return null; } }catch(e){}
+  const lim = y === todayISO().slice(0,4) ? curMonth() : y + '-12';
+  const tout = achatsClient(c, y);
+  for(const m of monthsOfYear(y)){
+    if(m > lim) break;
+    const ca = Math.max(caClientMois(c, m), +tout[m] || 0);
+    if(ca > 0){
+      let avant = false;
+      for(let i = 1; i <= 12 && !avant; i++){ const mm = moisDecale(m, -i); if((+tout[mm] || 0) > 0 || caClientMois(c, mm) > 0) avant = true; }
+      res = (!avant && ca > seuilNouveau()) ? m : null;
+      break;
+    }
+  }
+  NV12[k] = res;
+  return res;
+}
+/* Mois (AAAA-MM) où le client devient nouveau compte sur l'exercice y, ou null. */
+window.moisNouveau = function(c, y){
+  if(String(y) >= regleNouveauDepuis()) return moisNouveau12(c, y);
+  return moisNouveauAncien(c, y);
+};
 /* Rentabilité : uniquement les NOUVEAUX clients ouverts depuis le départ (octobre 2025 par défaut),
    au sens de la règle des 12 mois, moins ceux exclus à la main (c.rentaExclu). Un client = un groupe
    (sa fiche propriétaire), son chiffre = toutes ses fiches et l'historique compta confondus. */
