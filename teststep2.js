@@ -279,9 +279,12 @@ function porteAnnuelle(com, y){
   var nb = function(v){ return (v === '' || v === null || v === undefined || isNaN(+v)) ? null : +v; };
   function seuil(){ var s = (DB.settings || {}).seuilActif; return s != null && s !== '' && !isNaN(+s) ? +s : 250; }
   function moisDe(y){ return monthsOfYear(String(y)); }
-  function moisClos(y){ /* derniers mois jugés (clos) d'un exercice */
-    var cm = curMonth(); return moisDe(y).filter(function(m){ return m < cm; });
+  /* Mois jugés d'un exercice : passés ET avec des chiffres clients (import compta fait). */
+  function aDonnees(m){ var G = groupes(m.slice(0,4)); for(var i = 0; i < G.length; i++){ if(+(G[i].m[m] || 0) > 0) return true; } return false; }
+  function moisClos(y){
+    var cm = curMonth(); return moisDe(y).filter(function(m){ return m < cm && aDonnees(m); });
   }
+  function estJuge(m){ return m < curMonth() && aDonnees(m); }
   function personnes(){
     return DB.commerciaux.filter(function(c){ return c.actif !== false && c.id !== (window.HIST && HIST.COM); });
   }
@@ -434,8 +437,8 @@ function porteAnnuelle(com, y){
     /* 1. Mois par mois, N face à N-1 (même portefeuille) */
     var ms = moisDe(y);
     var lignes = ms.map(function(m){
-      var mP = yP + m.slice(4), jugé = m < curMonth();
-      return '<tr' + (jugé ? '' : ' style="opacity:.5"') + '><td><strong>' + monthLabel(m) + '</strong>' + (jugé ? '' : ' <span class="hint">en cours</span>') + '</td>'
+      var mP = yP + m.slice(4), jugé = estJuge(m);
+      return '<tr' + (jugé ? '' : ' style="opacity:.5"') + '><td><strong>' + monthLabel(m) + '</strong>' + (jugé ? '' : ' <span class="hint">' + (m < curMonth() ? 'en attente d\'import compta' : m === curMonth() ? 'en cours' : '') + '</span>') + '</td>'
         + vis.map(function(p){
             var a = actifsMois(p.id, m, y), b = actifsMois(p.id, mP, y), d = a - b;
             return '<td class="num mono" style="font-weight:600">' + (jugé || a ? a : '—') + '</td><td class="num mono" style="color:var(--ink3)">' + b + '</td>'
@@ -509,7 +512,7 @@ function porteAnnuelle(com, y){
     var resActifs = itin.map(function(p){
       var cc = pa.coms[p.id] || {}, ci = nb(cc.cible), mo = nb(cc.montant);
       return '<tr><td><strong>' + esc(p.nom) + '</strong></td>' + ms.map(function(m){
-        if(m > curMonth()) return '<td class="num hint">—</td>';
+        if(!estJuge(m)) return '<td class="num hint">' + (m < curMonth() ? 'import ?' : '—') + '</td>';
         var v = actifsMois(p.id, m, y);
         if(ci === null || mo === null) return '<td class="num mono">' + v + '</td>';
         var pr = calcPrime(p.id, m), ok = v >= ci;
