@@ -1315,11 +1315,13 @@ function moisNouveau12(c, y){
   if(!NV12) NV12 = {};
   if(k in NV12) return NV12[k];
   let res = null;
+  /* Un client = un groupe (même nom) : seule sa fiche propriétaire peut être « nouvelle ». */
+  try{ if(window.HIST && HIST.actif && HIST.actif() && HIST.estProprio && !HIST.estProprio(c, y)){ NV12[k] = null; return null; } }catch(e){}
   const lim = y === todayISO().slice(0,4) ? curMonth() : y + '-12';
   const tout = achatsClient(c, y);
   for(const m of monthsOfYear(y)){
     if(m > lim) break;
-    const ca = caClientMois(c, m);
+    const ca = Math.max(caClientMois(c, m), +tout[m] || 0);
     if(ca > 0){
       let avant = false;
       for(let i = 1; i <= 12 && !avant; i++){ const mm = moisDecale(m, -i); if((+tout[mm] || 0) > 0 || caClientMois(c, mm) > 0) avant = true; }
@@ -1383,10 +1385,33 @@ function coutMensuel(com){
 }
 /* Sélection : explicite si l'utilisateur a coché ou décoché,
    sinon par défaut les clients ouverts sur l'exercice consulté. */
-function estSelRenta(c){
-  return c.rentaSel === undefined || c.rentaSel === null
-    ? (c.dateOuverture||'').startsWith(YEAR)
-    : !!c.rentaSel;
+/* Rentabilité : uniquement les NOUVEAUX clients ouverts depuis le départ (octobre 2025 par défaut),
+   au sens de la règle des 12 mois, moins ceux exclus à la main (c.rentaExclu). Un client = un groupe
+   (sa fiche propriétaire), son chiffre = toutes ses fiches et l'historique compta confondus. */
+function confRenta3(){
+  DB.settings = DB.settings || {};
+  const c = DB.settings.renta3 || {};
+  return {debut: c.debut || '2025-10', pcts: Array.isArray(c.pcts) && c.pcts.length === 3 ? c.pcts.map(Number) : [33, 66, 100]};
+}
+function rentaDebut(){ return confRenta3().debut; }
+function nouveauDepuis(c){
+  const deb = rentaDebut(), y0 = +deb.slice(0,4), y1 = +todayISO().slice(0,4);
+  for(let y = y0; y <= y1; y++){
+    const m = moisNouveau12(c, String(y));
+    if(m && m >= deb) return m;
+  }
+  return null;
+}
+function proprioRenta(c){
+  try{ if(window.HIST && HIST.actif && HIST.actif() && HIST.estProprio) return HIST.estProprio(c, todayISO().slice(0,4)); }catch(e){}
+  return true;
+}
+function estNouveauRenta(c){ return !c.__hist && proprioRenta(c) && !!nouveauDepuis(c); }
+function estSelRenta(c){ return estNouveauRenta(c) && !c.rentaExclu; }
+function caRenta(c, m){
+  const t = achatsClient(c, m.slice(0,4));
+  const v = +(t[m] || 0);
+  return v || +((c.caByMonth || {})[m] || 0);
 }
 /* Taux de repli, quand aucun taux n'est saisi sur le client :
    la valeur imposée dans les réglages, sinon le taux constaté sur l'exercice. */
@@ -1430,23 +1455,24 @@ function renta(com, y){
   const repli = tauxMargeRenta(com, y);
   const cout = coutMensuel(com);
   const clientsSel = DB.clients.filter(c => commercialDe(c, y) === com && estSelRenta(c));
+  const deb = rentaDebut();
   /* La marge se calcule client par client : chacun peut avoir son propre taux. */
   const lignes = ms.map((m,i) => {
     let ca = 0, mg = 0;
     clientsSel.forEach(c => {
-      const v = +(c.caByMonth||{})[m] || 0;
+      const v = caRenta(c, m);
       if(!v) return;
       ca += v;
       mg += v * tauxClient(c, m, com, y) / 100;
     });
-    const actif = i < nbMois;
+    const actif = i < nbMois && m >= deb;   /* le coût court à partir du départ (octobre 2025) */
     return {mois:m, ca, marge:mg, cout: actif ? cout : 0, resultat: (actif ? mg - cout : 0), actif};
   });
   let cum = 0, moisEquilibre = null;
   lignes.forEach(l => { cum += l.resultat; l.cumul = cum; if(moisEquilibre === null && cum >= 0 && l.actif) moisEquilibre = l.mois; });
   const ca = lignes.reduce((s,l)=>s+l.ca,0);
   const marge = lignes.reduce((s,l)=>s+l.marge,0);
-  const coutTotal = cout * nbMois;
+  const coutTotal = lignes.reduce((s,l)=>s+l.cout,0);
   /* Taux effectif : moyenne pondérée par le chiffre, pas moyenne des taux. */
   const taux = ca > 0 ? marge/ca*100 : repli;
   return {
@@ -3056,18 +3082,18 @@ VIEWS['performance:rentabilite'] = () => {
 
   const cochesRenta = DB.clients.filter(c => commercialDe(c, YEAR) === RENTA_COM && estSelRenta(c))
     .sort((a,b)=>a.nom.localeCompare(b.nom));
-  let liste = DB.clients.filter(c => commercialDe(c, YEAR) === RENTA_COM);
+  let liste = DB.clients.filter(c => commercialDe(c, YEAR) === RENTA_COM && estNouveauRenta(c));
   if(RENTA_Q){ const q = normKey(RENTA_Q); liste = liste.filter(c => c.nomKey.includes(q)); }
   liste = liste.map(c => ({
-    c, sel: estSelRenta(c),
-    ca: Object.entries(c.caByMonth||{}).filter(([k])=>k.startsWith(YEAR)).reduce((s,[,v])=>s+v,0)
+    c, sel: estSelRenta(c), ouv: nouveauDepuis(c),
+    ca: monthsOfYear(YEAR).reduce((s,m)=>s+caRenta(c,m),0)
   })).sort((a,b) => (b.sel-a.sel) || (b.ca-a.ca));
 
   return `
   <div class="card">
     <div class="eyebrow">Exercice ${YEAR}</div>
     <h2 style="font-size:23px;margin-bottom:6px">Rentabilité par commercial</h2>
-    <p class="hint">La marge dégagée par les clients cochés est comparée au coût du commercial sur les mois écoulés. Cochez ci-dessous les clients à prendre en compte : par défaut, ceux ouverts sur l'exercice.</p>
+    <p class="hint">La marge dégagée par les <strong>nouveaux clients ouverts depuis ${monthLabel(rentaDebut())}</strong> (première commande de plus de ${eur(seuilNouveau())} après au moins 12 mois sans commande) est comparée au coût du commercial depuis cette date. Décochez un client ci-dessous pour l'exclure.</p>
   </div>
 
   <div class="grid g3" style="margin-top:16px">
@@ -3095,7 +3121,7 @@ VIEWS['performance:rentabilite'] = () => {
       <div class="kpi info"><div class="lab">Marge dégagée</div><div class="val">${eur(moi.marge)}</div>
         <div class="sub">taux effectif ${pct(moi.taux)}${moi.ca?' · pondéré par le CA':''}</div></div>
       <div class="kpi bad"><div class="lab">Coût du commercial</div><div class="val">${eur(moi.coutTotal)}</div>
-        <div class="sub">${eur(moi.cout)} × ${moi.nbMois} mois</div></div>
+        <div class="sub">${eur(moi.cout)} × ${moi.lignes.filter(l=>l.actif).length} mois</div></div>
       <div class="kpi ${moi.resultat>=0?'ok':'bad'}"><div class="lab">Résultat</div><div class="val">${eur(moi.resultat)}</div>
         <div class="sub">${moi.moisEquilibre?'équilibre atteint en '+monthLabel(moi.moisEquilibre):'équilibre non atteint'}</div></div>
     </div>
@@ -3123,28 +3149,26 @@ VIEWS['performance:rentabilite'] = () => {
 
   <div class="card">
     <div class="card-h">
-      <div><h3>Clients pris en compte — ${esc(whoName(RENTA_COM))}</h3>
-        <div class="hint">${liste.filter(x=>x.sel).length} coché${liste.filter(x=>x.sel).length>1?'s':''} sur ${liste.length}</div></div>
+      <div><h3>Nouveaux clients depuis ${monthLabel(rentaDebut())} — ${esc(whoName(RENTA_COM))}</h3>
+        <div class="hint">${liste.filter(x=>x.sel).length} pris en compte sur ${liste.length} · décocher = exclure</div></div>
       <div class="btnrow">
-        <button class="btn ghost sm" onclick="rentaTout(true)">Tout cocher</button>
-        <button class="btn ghost sm" onclick="rentaTout(false)">Tout décocher</button>
-        <button class="btn ghost sm" onclick="rentaDefaut()">Ouvertures ${YEAR}</button>
+        <button class="btn ghost sm" onclick="rentaTout(true)">Tout inclure</button>
+        <button class="btn ghost sm" onclick="rentaTout(false)">Tout exclure</button>
       </div>
     </div>
     <div class="field"><input id="rq" value="${esc(RENTA_Q)}" placeholder="Rechercher un client" oninput="RENTA_Q=this.value;renderKeep('rq')"></div>
     ${liste.length?`<div class="tw"><table>
-      <thead><tr><th style="width:44px"></th><th>Client</th><th>Réseau</th><th>Ouverture</th><th class="num">CA ${YEAR}</th><th class="num">1re commande</th></tr></thead>
-      <tbody>${liste.map(({c,sel,ca})=>{
-        const p = premiereCommande(c);
+      <thead><tr><th style="width:44px"></th><th>Client</th><th>Réseau</th><th>Ouvert en</th><th class="num">CA ${YEAR}</th><th class="num">1re commande</th></tr></thead>
+      <tbody>${liste.map(({c,sel,ca,ouv})=>{
         return `<tr${sel?'':' style="opacity:.5"'}>
         <td><input type="checkbox" ${sel?'checked':''} onchange="rentaToggle('${c.id}',this.checked)" style="width:18px;height:18px;cursor:pointer" aria-label="Inclure ${esc(c.nom)}"></td>
-        <td><strong>${esc(c.nom)}</strong>${(c.dateOuverture||'').startsWith(YEAR)?` <span class="tag ok">ouvert ${YEAR}</span>`:''}</td>
+        <td><strong>${esc(c.nom)}</strong>${sel?'':' <span class="tag mute">exclu</span>'}</td>
         <td>${esc(c.reseau||'—')}</td>
-        <td class="mono">${c.dateOuverture?fdate(c.dateOuverture):'—'}</td>
+        <td class="mono">${ouv?monthLabel(ouv):'—'}</td>
         <td class="num mono">${ca?eur(ca):'—'}</td>
-        <td class="num mono">${p?eur(p.montant):'—'}</td>
+        <td class="num mono">${ouv?eur(caRenta(c, ouv)):'—'}</td>
       </tr>`;}).join('')}</tbody></table></div>`
-    :emptyState('◇','Aucun client pour ce commercial.')}
+    :emptyState('◇','Aucun nouveau client depuis ' + monthLabel(rentaDebut()) + ' pour ce commercial.')}
   </div>
 
 
@@ -3163,16 +3187,16 @@ VIEWS['performance:rentabilite'] = () => {
         <th class="num">CA</th><th class="num">Marge</th>
       </tr></thead>
       <tbody>${cochesRenta.map((c,i)=>{
-        const caAn = monthsOfYear(YEAR).reduce((s,m)=>s+(+(c.caByMonth||{})[m]||0),0);
+        const caAn = monthsOfYear(YEAR).reduce((s,m)=>s+caRenta(c,m),0);
         const mgAn = monthsOfYear(YEAR).reduce((s,m)=>{
-          const v = +(c.caByMonth||{})[m]||0;
+          const v = caRenta(c,m);
           return s + (v ? v*tauxClient(c,m,RENTA_COM,YEAR)/100 : 0);
         },0);
         return `<tr>
           <td><strong>${esc(c.nom)}</strong></td>
           <td class="num"><input type="number" id="tm_def_${i}" value="${c.margeDefaut!=null&&c.margeDefaut!==''?c.margeDefaut:''}" placeholder="${moi.repli.toFixed(0)}" step="0.5" style="text-align:right;padding:5px 6px;font-size:12.5px"></td>
           ${monthsOfYear(YEAR).map(m=>{
-            const v = +(c.caByMonth||{})[m]||0;
+            const v = caRenta(c,m);
             const saisi = (c.margeByMonth||{})[m];
             return `<td class="num"${v?'':' style="opacity:.35"'}>
               <input type="number" id="tm_${i}_${m}" value="${saisi!=null&&saisi!==''?saisi:''}" placeholder="${tauxClient(c,m,RENTA_COM,YEAR).toFixed(0)}" step="0.5" title="${monthLabel(m)} · CA ${v?eur(v):'aucun'}" style="text-align:right;padding:5px 4px;font-size:12px">
@@ -3210,12 +3234,12 @@ VIEWS['performance:rentabilite'] = () => {
 
 function rentaToggle(id, val){
   const c = clientById(id); if(!c) return;
-  c.rentaSel = !!val;
+  if(val) delete c.rentaExclu; else c.rentaExclu = true;
   save(); render();
 }
 function rentaTout(val){
-  DB.clients.filter(c => commercialDe(c, YEAR) === RENTA_COM).forEach(c => { c.rentaSel = val; });
-  save(); toast(val?'Tous les clients cochés':'Tous les clients décochés'); render();
+  DB.clients.filter(c => commercialDe(c, YEAR) === RENTA_COM && estNouveauRenta(c)).forEach(c => { if(val) delete c.rentaExclu; else c.rentaExclu = true; });
+  save(); toast(val?'Tous les nouveaux clients inclus':'Tous les nouveaux clients exclus'); render();
 }
 function rentaDefaut(){
   DB.clients.filter(c => commercialDe(c, YEAR) === RENTA_COM).forEach(c => { delete c.rentaSel; });
@@ -5283,6 +5307,7 @@ if(fbsDisponible()){
 <script src="bilan.js?v=20261130a"></script>
 <script src="primemarge.js?v=20261203b"></script>
 <script src="actifs.js?v=20261203a"></script>
+<script src="renta3.js?v=20261203a"></script>
 <script src="alertes.js?v=20261203a"></script>
 <script src="journal.js?v=20261203b"></script>
 </body>
