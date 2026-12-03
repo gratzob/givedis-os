@@ -79,12 +79,13 @@
   function mesurer(y, com){
     var ms = moisRetenus(com, y);
     var mens = ms.map(function(m){
-      var p = calcPrime(com, m), act = 0;
+      var p = (window.calcPrimeDirect || calcPrime)(com, m), act = 0;
       p.lignes.forEach(function(l){ if(l.id === '__actifs') act += l.montant_du; });
       return {m: m, total: p.total, criteres: p.total - act, actifs: act, porte: p.gateOk};
     });
-    var pm = typeof window.primeMarge === 'function' ? (window.primeMarge(com, y) || 0) : 0;
-    var pf = typeof window.primeFideliteCalc === 'function' ? (window.primeFideliteCalc(com, y).prime || 0) : 0;
+    var fPM = window.primeMargeDirect || window.primeMarge, fPF = window.primeFideliteDirect || window.primeFideliteCalc;
+    var pm = typeof fPM === 'function' ? (fPM(com, y) || 0) : 0;
+    var pf = typeof fPF === 'function' ? (fPF(com, y).prime || 0) : 0;
     var crit = mens.reduce(function(s, x){ return s + x.criteres; }, 0), act = mens.reduce(function(s, x){ return s + x.actifs; }, 0);
     var ca = ms.reduce(function(s, m){ return s + stats(com, m).ca; }, 0), mg = ms.reduce(function(s, m){ return s + stats(com, m).marge; }, 0);
     return {com: com, ms: ms, mens: mens, criteres: crit, actifs: act, marge: pm, fidele: pf, total: crit + act + pm + pf,

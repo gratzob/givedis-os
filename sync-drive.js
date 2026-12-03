@@ -129,7 +129,7 @@
     });
     if(R.settings){
       /* prime marge : par exercice, la version la plus récente gagne */
-      ['primeMarge', 'primeActifs', 'primeFidele'].forEach(function(cle){
+      ['primeMarge', 'primeActifs', 'primeFidele', 'clotures', 'renta3'].forEach(function(cle){
         if(!R.settings[cle] || typeof R.settings[cle] !== 'object') return;
         DB.settings = DB.settings || {}; DB.settings[cle] = DB.settings[cle] || {};
         Object.keys(R.settings[cle]).forEach(function(y){
