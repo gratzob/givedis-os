@@ -35,7 +35,15 @@
     });
     /* mois de référence : dernier mois passé avec des chiffres clients */
     var ref = moisSuiv(curMonth(), -1);
-    for(var k = 0; k < 4; k++){ var mm = moisSuiv(curMonth(), -1 - k); if(G.some(function(g){ return +(g.m[mm] || 0) > 0 && commercialDeMois(g.c, mm) !== 'agence'; }) && ACTIFS().every(function(p){ var o = officiel(p.id, mm); return !o || etatOfficiel(o, mm) === 'definitif' || suiviSeul(p); })){ ref = mm; break; } }
+    /* chaque portefeuille affiché doit avoir des chiffres clients ce mois-là, et un import compta non partiel */
+    for(var k = 0; k < 6; k++){
+      var mm = moisSuiv(curMonth(), -1 - k);
+      var ok = ACTIFS().every(function(p){
+        var o = officiel(p.id, mm); if(o && etatOfficiel(o, mm) !== 'definitif') return false;
+        return G.some(function(g){ return +(g.m[mm] || 0) > 0 && commercialDeMois(g.c, mm) === p.id; });
+      });
+      if(ok){ ref = mm; break; }
+    }
     CACHE = {G: G, ref: ref, vis: {}};
     return CACHE;
   }
