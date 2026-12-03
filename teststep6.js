@@ -754,3 +754,4 @@ function nouveauxDuMois(com, mk){
     return form + etat;
   };
 })();
+window.__trfReset = function(){ TRF_IDX = null; };
