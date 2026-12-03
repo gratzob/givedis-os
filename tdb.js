@@ -17,6 +17,7 @@
 
   function moisSuiv(m, n){ var d = new Date(+m.slice(0,4), +m.slice(5,7) - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
   function seuilA(){ var s = (DB.settings || {}).seuilActif; return s != null && s !== '' && !isNaN(+s) ? +s : 250; }
+  function seuilNouveauVal(){ return typeof seuilNouveau === 'function' ? seuilNouveau() : 250; }
   var nb = function(v){ return (v === '' || v === null || v === undefined || isNaN(+v)) ? null : +v; };
   var lien = function(c){ return '<a href="#" onclick="clientModal(\'' + c.id + '\');return false">' + esc(c.nom) + '</a>'; };
 
@@ -195,15 +196,26 @@
     var rows = coms.map(function(p){
       var vs = DB.visites.filter(function(v){ return v.commercial === p.id && (v.date || '').slice(0,4) === y && estVisiteProspection(v); });
       var ids = {}; vs.forEach(function(v){ if(v.clientId && (!ids[v.clientId] || v.date < ids[v.clientId])) ids[v.clientId] = v.date; });
-      var prospects = Object.keys(ids), conv = prospects.filter(function(id){ var c = clientById(id); if(!c) return false; var mn = moisNouveau(c, y); return mn && mn >= ids[id].slice(0,7); });
-      var caConv = conv.reduce(function(t, id){ var c = clientById(id); return t + monthsOfYear(y).reduce(function(s, m){ return s + (+((typeof achatsClient === 'function' ? achatsClient(c, y) : c.caByMonth || {})[m] || 0)); }, 0); }, 0);
+      /* Devenu client : achats (toutes fiches du client) à partir du mois de la 1re visite, aucun achat dans les 12 mois d'avant. */
+      var vu = {}, prospects = Object.keys(ids).filter(function(id){
+        var c = clientById(id); if(!c) return false;
+        var k = c.nomKey || normKey(c.nom); if(vu[k]) return false; vu[k] = 1; return true;
+      });
+      var caConv = 0;
+      var conv = prospects.filter(function(id){
+        var c = clientById(id), t = typeof achatsClient === 'function' ? achatsClient(c, y) : (c.caByMonth || {}), m0 = ids[id].slice(0,7);
+        for(var i = 1; i <= 12; i++){ if(+(t[moisSuiv(m0, -i)] || 0) > 0) return false; }
+        var apres = Object.keys(t).filter(function(m){ return m >= m0 && m.slice(0,4) === y; }).reduce(function(s2, m){ return s2 + (+t[m] || 0); }, 0);
+        if(apres >= seuilNouveauVal()){ caConv += apres; return true; }
+        return false;
+      });
       return '<tr><td><strong>' + esc(p.nom) + '</strong></td><td class="num mono">' + vs.length + '</td><td class="num mono">' + prospects.length + '</td><td class="num mono" style="font-weight:600">' + conv.length + '</td>'
         + '<td class="num">' + (prospects.length ? '<span class="tag ' + (conv.length / prospects.length >= 0.2 ? 'ok' : 'warn') + '">' + pct(conv.length / prospects.length * 100) + '</span>' : '—') + '</td><td class="num mono">' + eur(caConv) + '</td>'
         + '<td class="num mono">' + (conv.length ? (vs.length / conv.length).toFixed(1).replace('.', ',') : '—') + '</td></tr>';
     });
     return carte('Efficacité de la prospection', 'depuis janvier ' + y,
       '<div class="tw"><table><thead><tr><th>Commercial</th><th class="num">RDV prospection</th><th class="num">Prospects vus</th><th class="num">Devenus clients</th><th class="num">Transformation</th><th class="num">CA de ces clients</th><th class="num">RDV par client gagné</th></tr></thead><tbody>' + rows.join('') + '</tbody></table></div>'
-      + '<p class="hint" style="margin-top:6px">« Devenu client » : compté nouveau client (règle de l\'exercice) à partir du mois de sa première visite de prospection.</p>');
+      + '<p class="hint" style="margin-top:6px">« Devenu client » : au moins ' + eur(seuilNouveauVal()) + ' d\'achats (toutes ses fiches) depuis le mois de sa première visite de prospection, sans aucun achat dans les 12 mois d\'avant. Un prospect déjà client n\'est pas compté.</p>');
   }
 
   /* ---------- 8. Dépendance aux 10 premiers clients ---------- */
