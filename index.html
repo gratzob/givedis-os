@@ -102,6 +102,8 @@ a{color:var(--acc2)}
 .tabsbar{border-bottom:1px solid var(--line);background:rgba(11,20,36,.6)}
 .tabs{max-width:var(--maxw);margin:0 auto;padding:0 16px;display:flex;gap:2px;overflow-x:auto;scrollbar-width:none}
 .tabs::-webkit-scrollbar{display:none}
+/* Sous-onglets sur plusieurs lignes quand ils ne tiennent pas sur une seule (défilement gardé sur petit écran) */
+@media(min-width:641px){.tabs{flex-wrap:wrap;overflow-x:visible;row-gap:0}}
 .tab{
   background:none;border:0;border-bottom:2px solid transparent;
   padding:11px 13px;cursor:pointer;color:var(--ink3);white-space:nowrap;
