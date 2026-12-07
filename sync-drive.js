@@ -19,6 +19,8 @@
      autre appareil entretemps ; sinon il fusionne d'abord. Il n'écrase plus
      jamais le travail de l'autre appareil.
    • Première fois sur un appareil : toujours une fusion (jamais de remplacement).
+  • À chaque connexion à Google Drive : « Récupérer et fusionner » automatique
+    (téléchargement systématique + fusion prudente, comme le bouton).
    Les réglages Google et de consultation restent propres à chaque appareil.
    À charger en dernier (après sauvegarde.js).
    ========================================================================= */
@@ -203,6 +205,36 @@
   }
   document.addEventListener('pointerdown', reconnecter, true);
   document.addEventListener('keydown', reconnecter, true);
+
+  /* À chaque connexion à Google Drive (bouton, reconnexion discrète, renouvellement du jeton) :
+     « Récupérer et fusionner » automatique. On télécharge toujours la sauvegarde Drive, même si
+     elle semble déjà vue, et on la fusionne sans rien écraser ; ce qui manque au Drive repart. */
+  function recupererEtFusionner(essai){
+    essai = essai || 0;
+    if(!gConnecte() || !gOrigineValide()) return;
+    if(G.busy || enCours){                          /* un envoi ou une synchro tourne : on repasse juste après */
+      if(essai < 20) setTimeout(function(){ recupererEtFusionner(essai + 1); }, 1500);
+      return;
+    }
+    enCours = gRecuperer().then(function(r){
+      if(!valide(r.data)) throw new Error('Fichier Drive illisible');
+      var n = fusionner(r.data, r.fichier.modifiedTime);
+      var total = 0; Object.keys(n || {}).forEach(function(k){ total += n[k] || 0; });
+      if(!total) toast('Drive : récupéré et fusionné — rien de nouveau');
+      if(typeof gIndicateur === 'function') gIndicateur();
+      return true;
+    }).catch(function(e){
+      if(!/Aucune sauvegarde/.test(e.message || '')) console.warn('Récupérer et fusionner (connexion) :', e.message);
+      return false;
+    }).finally(function(){ enCours = null; });
+    return enCours;
+  }
+  var jetonVu = null;
+  setInterval(function(){
+    var t = (typeof gConnecte === 'function' && gConnecte()) ? G.token : null;
+    if(t && t !== jetonVu){ jetonVu = t; setTimeout(recupererEtFusionner, 600); }
+    else if(!t) jetonVu = null;
+  }, 1000);
 
   /* Première vérification dès que la connexion Google est là. */
   var essais = 0, depart = setInterval(function(){
