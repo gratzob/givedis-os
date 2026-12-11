@@ -555,6 +555,8 @@
     var inp = function(val, on, w){ return RO ? '<span class="mono">' + esc(val) + '</span>' :
       '<input value="' + esc(val) + '" style="width:' + (w || 90) + 'px;text-align:right" onchange="' + on + '">'; };
     var pv = function(x){ return x != null ? String(x).replace('.', ',') : ''; };
+    /* % affiché = toujours recalculé sur la base N-1 actuelle (elle peut changer après un import). */
+    var pc = function(champ){ return +g[champ] > 0 && b[champ] > 0 ? Math.round((g[champ] / b[champ] - 1) * 1000) / 10 : null; };
     var ligneRep = function(champ, s){
       if(!(+g[champ] > 0)) return '';
       var an = mag ? (+((DB.objectifs.annuel[mag.id] || {})[y] || {})[champ] || 0) : 0;
@@ -568,8 +570,8 @@
       '<p class="hint" style="margin-bottom:10px">Saisissez l\'objectif de tout GIVEDIS (en € ou en % de progression sur ' + yP + '). ' +
         (mag ? 'L\'objectif du ' + esc(mag.nom.toLowerCase()) + ' se calcule tout seul : Global − objectifs des commerciaux, réparti sur 12 mois selon sa saisonnalité ' + yP + '. Il se réajuste si vous changez l\'objectif d\'un commercial.' : '') + '</p>' +
       '<div class="tw"><table><thead><tr><th></th><th class="num">' + yP + ' GIVEDIS</th><th class="num">% progression</th><th class="num">Objectif ' + y + '</th></tr></thead><tbody>' +
-        '<tr><td><strong>CA</strong></td><td class="num mono">' + eur(b.ca) + '</td><td class="num">' + inp(pv(g.pctCa), 'objGlobalPct(\'ca\',this.value)', 70) + ' %</td><td class="num">' + inp(+g.ca > 0 ? num(g.ca) : '', 'objGlobal(\'ca\',this.value)', 120) + ' €</td></tr>' +
-        '<tr><td><strong>Marge</strong></td><td class="num mono">' + eur(b.marge) + '</td><td class="num">' + inp(pv(g.pctMarge), 'objGlobalPct(\'marge\',this.value)', 70) + ' %</td><td class="num">' + inp(+g.marge > 0 ? num(g.marge) : '', 'objGlobal(\'marge\',this.value)', 120) + ' €</td></tr>' +
+        '<tr><td><strong>CA</strong></td><td class="num mono">' + eur(b.ca) + '</td><td class="num">' + inp(pv(pc('ca')), 'objGlobalPct(\'ca\',this.value)', 70) + ' %</td><td class="num">' + inp(+g.ca > 0 ? num(g.ca) : '', 'objGlobal(\'ca\',this.value)', 120) + ' €</td></tr>' +
+        '<tr><td><strong>Marge</strong></td><td class="num mono">' + eur(b.marge) + '</td><td class="num">' + inp(pv(pc('marge')), 'objGlobalPct(\'marge\',this.value)', 70) + ' %</td><td class="num">' + inp(+g.marge > 0 ? num(g.marge) : '', 'objGlobal(\'marge\',this.value)', 120) + ' €</td></tr>' +
       '</tbody></table></div>' +
       (b.portefeuilles != null && Math.abs(b.ca - b.portefeuilles) >= 1 ? '<div class="hint" style="margin-top:4px">CA ' + yP + ' : ' + eur(b.ca) + ' au fichier compta global, dont ' + eur(b.portefeuilles) + ' chez les clients des portefeuilles ' + y + ' et ' + eur(b.ca - b.portefeuilles) + ' chez des clients rattachés à personne.</div>' : '') +
       ligneRep('ca', sCa) + ligneRep('marge', sMg) +
