@@ -479,6 +479,85 @@
     calculer(y, com); save(); garderScroll(render);
   };
   window.objRepart = function(com, v){ if(RO) return; reglage(YEAR, com).repartition = v; calculer(YEAR, com); save(); garderScroll(render); };
+
+  /* ====================== Objectif Global GIVEDIS ======================
+     DB.objectifs.global[AAAA] = {ca, marge, pctCa, pctMarge}
+     Quand il est saisi, l'objectif du magasin se calcule tout seul :
+     Global − (somme des objectifs des commerciaux), réparti sur 12 mois
+     selon la saisonnalité N-1 du magasin. */
+  function estMagC(c){ return equipeDe(c) === 'magasin' || /^(magasin|agence|comptoir)/i.test(String(c.id || '')) || /^(magasin|agence|comptoir)/i.test(String(c.nom || '')); }
+  function magasinObj(){ return AVEC_OBJ().find(estMagC) || null; }
+  function globalDe(y){ var g = DB.objectifs.global; return (g && g[y]) || null; }
+  function globalActif(y, champ){ var g = globalDe(y); return !!(g && +g[champ] > 0 && magasinObj()); }
+  function sommeCommerciaux(y, champ){
+    return sum(AVEC_OBJ().filter(function(c){ return !estMagC(c); }).map(function(c){ return +(((DB.objectifs.annuel[c.id] || {})[y] || {})[champ]) || 0; }));
+  }
+  function appliquerGlobal(y){
+    var g = globalDe(y), mag = magasinObj(); if(!g || !mag) return false;
+    var r = reglage(y, mag.id), fait = false;
+    ['ca', 'marge'].forEach(function(champ){
+      if(!(+g[champ] > 0)) return;
+      var reste = Math.max(0, arrondi(+g[champ] - sommeCommerciaux(y, champ)));
+      r.pilote[champ] = true;
+      r[champ === 'ca' ? 'pctCa' : 'pctMarge'] = null;
+      DB.objectifs.annuel[mag.id] = DB.objectifs.annuel[mag.id] || {};
+      var an = DB.objectifs.annuel[mag.id][y] || {ca:0, marge:0}; an[champ] = reste; DB.objectifs.annuel[mag.id][y] = an;
+      fait = true;
+    });
+    if(fait) calculer(y, mag.id);
+    return fait;
+  }
+  function baseGlobale(y){
+    return AVEC_OBJ().reduce(function(a, c){ var b = base(y, c.id); a.ca += b.totCa; a.marge += b.totMarge; return a; }, {ca:0, marge:0});
+  }
+  window.objGlobal = function(champ, val){
+    if(RO) return;
+    var y = YEAR, raw = String(val).replace(/\s/g, '').replace(',', '.').trim();
+    DB.objectifs.global = DB.objectifs.global || {};
+    var g = Object.assign({ca:0, marge:0, pctCa:null, pctMarge:null}, DB.objectifs.global[y] || {});
+    var pctKey = champ === 'ca' ? 'pctCa' : 'pctMarge';
+    var v = parseFloat(raw);
+    if(raw === '' || isNaN(v)){ g[champ] = 0; g[pctKey] = null; }
+    else { g[champ] = arrondi(v); var b = baseGlobale(y)[champ]; g[pctKey] = b > 0 ? Math.round((v / b - 1) * 1000) / 10 : null; }
+    g.updatedAt = new Date().toISOString();
+    if(!(+g.ca > 0) && !(+g.marge > 0)) delete DB.objectifs.global[y]; else DB.objectifs.global[y] = g;
+    appliquerGlobal(y);
+    save(); toast('Objectif Global GIVEDIS ' + y + ' enregistré' + (magasinObj() && (+g.ca > 0 || +g.marge > 0) ? ' — objectif du magasin recalculé' : ''), 'ok'); garderScroll(render);
+  };
+  window.objGlobalPct = function(champ, val){
+    if(RO) return;
+    var raw = String(val).replace(',', '.').trim();
+    if(raw === ''){ window.objGlobal(champ, ''); return; }
+    var p = parseFloat(raw); if(isNaN(p)) return;
+    var b = baseGlobale(YEAR)[champ];
+    if(!(b > 0)){ toast('Pas de base ' + (+YEAR - 1) + ' pour calculer un %', 'bad'); return; }
+    window.objGlobal(champ, String(Math.round(b * (1 + p / 100))));
+  };
+  function carteGlobal(y, yP){
+    var g = globalDe(y) || {}, b = baseGlobale(y), mag = magasinObj();
+    var sCa = sommeCommerciaux(y, 'ca'), sMg = sommeCommerciaux(y, 'marge');
+    var inp = function(val, on, w){ return RO ? '<span class="mono">' + esc(val) + '</span>' :
+      '<input value="' + esc(val) + '" style="width:' + (w || 90) + 'px;text-align:right" onchange="' + on + '">'; };
+    var pv = function(x){ return x != null ? String(x).replace('.', ',') : ''; };
+    var ligneRep = function(champ, s){
+      if(!(+g[champ] > 0)) return '';
+      var an = mag ? (+((DB.objectifs.annuel[mag.id] || {})[y] || {})[champ] || 0) : 0;
+      var trop = s > +g[champ];
+      return '<div class="hint" style="margin-top:4px">' + (champ === 'ca' ? 'CA' : 'Marge') + ' : commerciaux ' + eur(s) +
+        (mag ? ' → <strong>' + esc(mag.nom) + ' : ' + eur(an) + '</strong> (calculé)' : ' — aucun magasin à qui donner le reste') +
+        (trop ? ' <span class="tag bad">les commerciaux dépassent déjà le Global de ' + eur(s - g[champ]) + '</span>' : '') + '</div>';
+    };
+    return '<div class="card" style="background:linear-gradient(180deg,#fff8ee,#fdecd3);border-color:#f0c98a;margin-bottom:16px">' +
+      '<div class="card-h"><div><div class="eyebrow">Clément + Lorris + Magasin</div><h3>Objectif Global GIVEDIS ' + y + '</h3></div></div>' +
+      '<p class="hint" style="margin-bottom:10px">Saisissez l\'objectif de tout GIVEDIS (en € ou en % de progression sur ' + yP + '). ' +
+        (mag ? 'L\'objectif du ' + esc(mag.nom.toLowerCase()) + ' se calcule tout seul : Global − objectifs des commerciaux, réparti sur 12 mois selon sa saisonnalité ' + yP + '. Il se réajuste si vous changez l\'objectif d\'un commercial.' : '') + '</p>' +
+      '<div class="tw"><table><thead><tr><th></th><th class="num">' + yP + ' GIVEDIS</th><th class="num">% progression</th><th class="num">Objectif ' + y + '</th></tr></thead><tbody>' +
+        '<tr><td><strong>CA</strong></td><td class="num mono">' + eur(b.ca) + '</td><td class="num">' + inp(pv(g.pctCa), 'objGlobalPct(\'ca\',this.value)', 70) + ' %</td><td class="num">' + inp(+g.ca > 0 ? num(g.ca) : '', 'objGlobal(\'ca\',this.value)', 120) + ' €</td></tr>' +
+        '<tr><td><strong>Marge</strong></td><td class="num mono">' + eur(b.marge) + '</td><td class="num">' + inp(pv(g.pctMarge), 'objGlobalPct(\'marge\',this.value)', 70) + ' %</td><td class="num">' + inp(+g.marge > 0 ? num(g.marge) : '', 'objGlobal(\'marge\',this.value)', 120) + ' €</td></tr>' +
+      '</tbody></table></div>' + ligneRep('ca', sCa) + ligneRep('marge', sMg) +
+      (!(+g.ca > 0) && !(+g.marge > 0) ? '<div class="hint" style="margin-top:4px">Sans objectif global, le Global GIVEDIS du tableau de bord = la somme des objectifs ci-dessous.</div>' : '') +
+      '</div>';
+  }
   window.objMoisFixer = function(com, m, champ, val){
     if(RO) return;
     var y = YEAR, r = reglage(y, com), v = parseFloat(String(val).replace(/\s/g, '').replace(',', '.'));
@@ -495,6 +574,28 @@
   };
   window.objCom = function(com){ OBJ.com = com; garderScroll(render); };
 
+  /* Un objectif de commercial qui change : le magasin se réajuste. Le magasin, lui, n'est plus saisi à la main. */
+  ['objPct', 'objMontant', 'objRepart', 'objMoisAuto'].forEach(function(nom){
+    var orig = window[nom];
+    window[nom] = function(com){
+      var mag = magasinObj();
+      if(mag && com === mag.id && (nom === 'objPct' || nom === 'objMontant')){
+        var champ = /marge|Marge/.test(String(arguments[1])) ? 'marge' : 'ca';
+        if(globalActif(YEAR, champ)){ toast("L'objectif du magasin se calcule depuis l'objectif Global GIVEDIS : modifiez le Global.", 'bad'); garderScroll(render); return; }
+      }
+      var r = orig.apply(this, arguments);
+      if(!mag || com !== mag.id){ if(appliquerGlobal(YEAR)){ save(); garderScroll(render); } }
+      return r;
+    };
+  });
+  if(typeof window.saveObjAnnuels === 'function'){
+    var saveAnOrig = window.saveObjAnnuels;
+    window.saveObjAnnuels = function(){
+      var r = saveAnOrig.apply(this, arguments);
+      if(appliquerGlobal(YEAR)){ save(); render(); toast("Objectif du magasin recalculé depuis l'objectif Global GIVEDIS", 'ok'); }
+      return r;
+    };
+  }
   function carteObjectifs(){
     var y = YEAR, yP = String(+y - 1), coms = AVEC_OBJ();
     if(!coms.length) return '';
@@ -513,23 +614,28 @@
       '<div class="card-h"><div><div class="eyebrow">Base : CA ' + yP + ' à portefeuille égal · ' + esc(src) + '</div><h3>Objectifs ' + y + ' au % de progression</h3></div>' +
       (p ? '' : '<button class="btn ghost sm" onclick="go(\'data\',\'portefeuilles\')">Préparer le portefeuille ' + y + '</button>') + '</div>' +
       '<p class="hint" style="margin-bottom:12px">Pour chaque commercial : ce que les clients de son portefeuille ' + y + ' ont acheté en ' + yP + '. Tapez un % (ou directement un objectif en €) : l\'objectif annuel et les 12 mois se calculent tout seuls, selon la saisonnalité ' + yP + ' de ses clients.</p>' +
+      carteGlobal(y, yP) +
       '<div class="tw"><table><thead><tr><th>Commercial</th><th class="num">Clients</th>' +
         '<th class="num">CA ' + yP + '</th><th class="num">% CA</th><th class="num">Objectif CA ' + y + '</th>' +
         '<th class="num">Marge ' + yP + '</th><th class="num">% marge</th><th class="num">Objectif marge ' + y + '</th><th>Répartition</th></tr></thead><tbody>' +
       lignes.map(function(l){
-        var id = l.c.id;
+        var id = l.c.id, mag = magasinObj();
+        var autoCa = mag && id === mag.id && globalActif(y, 'ca'), autoMg = mag && id === mag.id && globalActif(y, 'marge');
+        var auto = function(v){ return '<span class="mono" style="font-weight:600">' + num(v) + '</span> €<div class="hint">auto : Global − commerciaux</div>'; };
         return '<tr><td><strong>' + esc(l.c.nom) + '</strong></td>' +
           '<td class="num mono">' + l.b.clients + (l.b.sansCa ? '<div class="hint">' + l.b.sansCa + ' sans CA ' + yP + '</div>' : '') + '</td>' +
           '<td class="num mono">' + eur(l.b.totCa) + '</td>' +
+          (autoCa ? '<td class="num mono">' + pctTxt(l.an.ca, l.b.totCa) + '</td><td class="num">' + auto(l.an.ca) + '</td>' :
           '<td class="num">' + inp(l.r.pctCa != null ? String(l.r.pctCa).replace('.', ',') : '', 'objPct(\'' + id + '\',\'pctCa\',this.value)', 70) + ' %</td>' +
-          '<td class="num">' + inp(l.an.ca ? num(l.an.ca) : '', 'objMontant(\'' + id + '\',\'ca\',this.value)', 110) + ' €' + (l.r.pctCa == null && l.an.ca ? '<div class="hint">' + pctTxt(l.an.ca, l.b.totCa) + '</div>' : '') + '</td>' +
+          '<td class="num">' + inp(l.an.ca ? num(l.an.ca) : '', 'objMontant(\'' + id + '\',\'ca\',this.value)', 110) + ' €' + (l.r.pctCa == null && l.an.ca ? '<div class="hint">' + pctTxt(l.an.ca, l.b.totCa) + '</div>' : '') + '</td>') +
           '<td class="num mono">' + eur(l.b.totMarge) + '</td>' +
+          (autoMg ? '<td class="num mono">' + pctTxt(l.an.marge, l.b.totMarge) + '</td><td class="num">' + auto(l.an.marge) + '</td>' :
           '<td class="num">' + inp(l.r.pctMarge != null ? String(l.r.pctMarge).replace('.', ',') : '', 'objPct(\'' + id + '\',\'pctMarge\',this.value)', 70) + ' %</td>' +
-          '<td class="num">' + inp(l.an.marge ? num(l.an.marge) : '', 'objMontant(\'' + id + '\',\'marge\',this.value)', 110) + ' €</td>' +
+          '<td class="num">' + inp(l.an.marge ? num(l.an.marge) : '', 'objMontant(\'' + id + '\',\'marge\',this.value)', 110) + ' €</td>') +
           '<td>' + (RO ? (l.r.repartition === 'egale' ? 'égale' : 'saisonnalité') :
             '<select style="width:auto" onchange="objRepart(\'' + id + '\', this.value)"><option value="saison"' + (l.r.repartition !== 'egale' ? ' selected' : '') + '>Saisonnalité ' + yP + '</option><option value="egale"' + (l.r.repartition === 'egale' ? ' selected' : '') + '>12 parts égales</option></select>') + '</td></tr>';
       }).join('') + '</tbody>' +
-      '<tfoot style="border-top:2px solid var(--line2)"><tr><td style="font-weight:700">Équipe</td><td></td><td class="num mono">' + eur(t.bca) + '</td><td class="num mono">' + pctTxt(t.ca, t.bca) + '</td>' +
+      '<tfoot style="border-top:2px solid var(--line2)"><tr><td style="font-weight:700">Total GIVEDIS</td><td></td><td class="num mono">' + eur(t.bca) + '</td><td class="num mono">' + pctTxt(t.ca, t.bca) + '</td>' +
         '<td class="num mono" style="font-weight:700">' + eur(t.ca) + '</td><td class="num mono">' + eur(t.bmg) + '</td><td class="num mono">' + pctTxt(t.mg, t.bmg) + '</td><td class="num mono" style="font-weight:700">' + eur(t.mg) + '</td><td></td></tr></tfoot></table></div>';
 
     /* Détail mensuel d'un commercial */
