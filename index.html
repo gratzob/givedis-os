@@ -931,6 +931,9 @@ function delClient(id){
   if(!confirm('Supprimer ce client et toutes ses visites ?')) return;
   DB.clients = DB.clients.filter(c=>c.id!==id);
   DB.visites = DB.visites.filter(v=>v.clientId!==id);
+  /* Trace de suppression : l'autre appareil ne le fera pas revenir à la synchro Drive. */
+  DB.supprimes = DB.supprimes || {}; DB.supprimes.clients = DB.supprimes.clients || {};
+  DB.supprimes.clients[id] = new Date().toISOString();
   save(); closeModal(); toast('Client supprimé'); render();
 }
 function delVisite(id){
@@ -5354,9 +5357,9 @@ if(fbsDisponible()){
 <script src="analyse-v2.js?v=20261127h"></script>
 <script src="comparaison-n1.js?v=20261127h"></script>
 <script src="reunion.js?v=20261127h"></script>
-<script src="portefeuilles.js?v=20261211a"></script>
+<script src="portefeuilles.js?v=20261211b"></script>
 <script src="sauvegarde.js?v=20261127h"></script>
-<script src="sync-drive.js?v=20261203e"></script>
+<script src="sync-drive.js?v=20261211b"></script>
 <script src="fiche-client.js?v=20261127h"></script>
 <script src="historique.js?v=20261203a"></script>
 <script src="ecart-detail.js?v=20261130a"></script>

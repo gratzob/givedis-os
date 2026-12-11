@@ -59,10 +59,29 @@
   }
   function modalOuverte(){ var m = document.getElementById('modal'); return !!(m && m.classList.contains('on')); }
 
+  /* Clients supprimés (DB.supprimes.clients = {id: date}) : on réunit les traces des deux
+     côtés et on retire ces fiches, pour qu'une suppression ne revienne jamais par la synchro. */
+  function tombes(a, b){
+    var t = {};
+    [a, b].forEach(function(x){ var s = x && x.supprimes && x.supprimes.clients; if(s) Object.keys(s).forEach(function(id){ t[id] = s[id]; }); });
+    return t;
+  }
+  function purger(t){
+    var ids = Object.keys(t); if(!ids.length) return 0;
+    DB.supprimes = DB.supprimes || {}; DB.supprimes.clients = DB.supprimes.clients || {};
+    ids.forEach(function(id){ if(!DB.supprimes.clients[id]) DB.supprimes.clients[id] = t[id]; });
+    var avant = DB.clients.length;
+    DB.clients = DB.clients.filter(function(c){ return !t[c.id]; });
+    DB.visites = (DB.visites || []).filter(function(v){ return !t[v.clientId]; });
+    return avant - DB.clients.length;
+  }
+
   /* Reprend la version du Drive (rien d'autre en attente ici). */
   function adopter(data, t){
     var g = conf(), lecture = DB.settings && DB.settings.lecture;
+    var tb = tombes(DB, data);
     DB = data;
+    purger(tb);
     DB.settings = DB.settings || {};
     DB.settings.google = g;
     if(lecture) DB.settings.lecture = lecture; else delete DB.settings.lecture;
@@ -87,6 +106,8 @@
   function fusion(R){
     var n = {clients:0, visites:0, semaines:0, rdvs:0, reunions:0, autres:0};
     var remap = {};
+    var tb = tombes(DB, R);
+    purger(tb);
     /* commerciaux */
     (R.commerciaux || []).forEach(function(c){
       if(c && c.id && !DB.commerciaux.some(function(x){ return x.id === c.id; })){ DB.commerciaux.push(copie(c)); n.autres++; }
@@ -95,7 +116,7 @@
     var parId = {}; DB.clients.forEach(function(c){ parId[c.id] = c; });
     var parNom = {}; DB.clients.forEach(function(c){ parNom[(c.nomKey || normKey(c.nom)) + '|' + c.commercial] = c; });
     (R.clients || []).forEach(function(c){
-      if(!c || !c.id) return;
+      if(!c || !c.id || tb[c.id]) return;
       var ici = parId[c.id] || parNom[(c.nomKey || normKey(c.nom)) + '|' + c.commercial];
       if(!ici){ var x = copie(c); DB.clients.push(x); parId[x.id] = x; n.clients++; return; }
       if(ici.id !== c.id) remap[c.id] = ici.id;
@@ -113,6 +134,7 @@
       var ids = {}; DB[cle].forEach(function(x){ if(x && x.id) ids[x.id] = 1; if(x && x.fsId) ids['fs:' + x.fsId] = 1; });
       (R[cle] || []).forEach(function(x){
         if(!x || !x.id || ids[x.id] || (x.fsId && ids['fs:' + x.fsId])) return;
+        if(x.clientId && tb[x.clientId]) return;
         var y = copie(x); if(y.clientId && remap[y.clientId]) y.clientId = remap[y.clientId];
         DB[cle].push(y); ids[y.id] = 1; n[t[1]]++;
       });
@@ -126,7 +148,7 @@
       else if(String(r.updatedAt || '') > String(DB.reunions[i].updatedAt || '')){ DB.reunions[i] = copie(r); n.reunions++; }
     });
     /* le reste : on complète sans rien écraser */
-    ['officiels','objectifs','portefeuilles','comptesRendus','direction','historique','journal'].forEach(function(k){
+    ['officiels','objectifs','portefeuilles','comptesRendus','direction','historique','journal','supprimes'].forEach(function(k){
       if(R[k] && typeof R[k] === 'object'){ DB[k] = DB[k] || {}; completer(DB[k], R[k], n); }
     });
     if(R.settings){

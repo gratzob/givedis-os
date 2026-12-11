@@ -401,12 +401,23 @@
     return r[com];
   }
   /* Base N-1 à portefeuille égal : CA et marge, mois par mois. */
+  /* Avec l'historique compta de N-1 (Données › Historique compta) : chaque client est pris en
+     entier (toutes ses fiches + la part du fichier global), une seule fois, chez le commercial
+     qui a sa fiche principale dans le portefeuille y. Sans historique : les fiches seules. */
+  function histN1(yP){ return !!(window.HIST && HIST.a && HIST.a(yP)); }
+  function caN1(c, m, y, yP){ return histN1(yP) ? HIST.caGroupe(c, m, y) : caClientMois(c, m); }
+  function margeN1(c, m, com, y, yP){
+    if(!histN1(yP)) return margeClient(c, m, com, yP);
+    var ca = HIST.caGroupe(c, m, y); if(!ca) return 0;
+    var t = HIST.tauxGroupe(c, m, y);
+    return ca * ((t ? t.t : tauxClient(c, m, com, yP)) || 0) / 100;
+  }
   function base(y, com){
     var yP = String(+y - 1);
     var cls = DB.clients.filter(function(c){ return commercialPrevu(c, y) === com; });
-    var ca = monthsOfYear(yP).map(function(m){ return sum(cls.map(function(c){ return caClientMois(c, m); })); });
-    var mg = monthsOfYear(yP).map(function(m){ return sum(cls.map(function(c){ return margeClient(c, m, com, yP); })); });
-    return {ca:ca, marge:mg, totCa:sum(ca), totMarge:sum(mg), clients:cls.length, sansCa:cls.filter(function(c){ return !monthsOfYear(yP).some(function(m){ return caClientMois(c, m) > 0; }); }).length};
+    var ca = monthsOfYear(yP).map(function(m){ return sum(cls.map(function(c){ return caN1(c, m, y, yP); })); });
+    var mg = monthsOfYear(yP).map(function(m){ return sum(cls.map(function(c){ return margeN1(c, m, com, y, yP); })); });
+    return {ca:ca, marge:mg, totCa:sum(ca), totMarge:sum(mg), clients:cls.length, sansCa:cls.filter(function(c){ return !monthsOfYear(yP).some(function(m){ return caN1(c, m, y, yP) > 0; }); }).length};
   }
   /* Répartit un total annuel sur 12 mois, en respectant les mois fixés à la main. */
   function repartir(total, poids, manuel, actuels){
@@ -508,7 +519,12 @@
     return fait;
   }
   function baseGlobale(y){
-    return AVEC_OBJ().reduce(function(a, c){ var b = base(y, c.id); a.ca += b.totCa; a.marge += b.totMarge; return a; }, {ca:0, marge:0});
+    var r = AVEC_OBJ().reduce(function(a, c){ var b = base(y, c.id); a.ca += b.totCa; a.marge += b.totMarge; return a; }, {ca:0, marge:0});
+    /* Avec l'historique compta : le CA N-1 de tout GIVEDIS = le total du fichier global. */
+    var H = (DB.historique || {})[String(+y - 1)];
+    r.portefeuilles = r.ca;
+    if(H && +H.ca > 0) r.ca = +H.ca;
+    return r;
   }
   window.objGlobal = function(champ, val){
     if(RO) return;
@@ -554,7 +570,9 @@
       '<div class="tw"><table><thead><tr><th></th><th class="num">' + yP + ' GIVEDIS</th><th class="num">% progression</th><th class="num">Objectif ' + y + '</th></tr></thead><tbody>' +
         '<tr><td><strong>CA</strong></td><td class="num mono">' + eur(b.ca) + '</td><td class="num">' + inp(pv(g.pctCa), 'objGlobalPct(\'ca\',this.value)', 70) + ' %</td><td class="num">' + inp(+g.ca > 0 ? num(g.ca) : '', 'objGlobal(\'ca\',this.value)', 120) + ' €</td></tr>' +
         '<tr><td><strong>Marge</strong></td><td class="num mono">' + eur(b.marge) + '</td><td class="num">' + inp(pv(g.pctMarge), 'objGlobalPct(\'marge\',this.value)', 70) + ' %</td><td class="num">' + inp(+g.marge > 0 ? num(g.marge) : '', 'objGlobal(\'marge\',this.value)', 120) + ' €</td></tr>' +
-      '</tbody></table></div>' + ligneRep('ca', sCa) + ligneRep('marge', sMg) +
+      '</tbody></table></div>' +
+      (b.portefeuilles != null && Math.abs(b.ca - b.portefeuilles) >= 1 ? '<div class="hint" style="margin-top:4px">CA ' + yP + ' : ' + eur(b.ca) + ' au fichier compta global, dont ' + eur(b.portefeuilles) + ' chez les clients des portefeuilles ' + y + ' et ' + eur(b.ca - b.portefeuilles) + ' chez des clients rattachés à personne.</div>' : '') +
+      ligneRep('ca', sCa) + ligneRep('marge', sMg) +
       (!(+g.ca > 0) && !(+g.marge > 0) ? '<div class="hint" style="margin-top:4px">Sans objectif global, le Global GIVEDIS du tableau de bord = la somme des objectifs ci-dessous.</div>' : '') +
       '</div>';
   }
