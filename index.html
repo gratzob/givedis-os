@@ -319,6 +319,7 @@ tbody tr:hover td.fige{background:#f5f8fc}
 /* Trajectoire vers l'objectif */
 .traj{background:linear-gradient(180deg,#fff,#f7f9fc);border:1px solid var(--line);border-radius:var(--r2);padding:14px 14px 6px;box-shadow:0 2px 6px rgba(16,36,63,.05)}
 .traj.eq{background:linear-gradient(180deg,#f1f6fc,#e8f0f9);border-color:var(--line2)}
+.traj.gl{background:linear-gradient(180deg,#fff8ee,#fdecd3);border-color:#f0c98a}
 .traj-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
 .traj-h h4{font-size:18px;text-transform:uppercase;letter-spacing:.05em;color:var(--acc-deep)}
 .jauge{position:relative;height:16px;border-radius:4px;border:1px solid var(--line2);
@@ -1719,9 +1720,20 @@ const eurSigne = v => (v >= 0 ? '+' : '−') + eur(Math.abs(v));
 function dashObjectifHtml(yN, yP){
   const coms = AVEC_OBJ();
   if(!coms.length) return '';
-  const nomEq = EQUIPE === 'tout' ? 'Itinérants' : 'Équipe';
+  /* Équipe commerciale = les commerciaux seuls (Clément, Lorris…), sans le magasin.
+     Global GIVEDIS = tout le monde : commerciaux + magasin. */
+  const estMag = c => equipeDe(c) === 'magasin' || /^(magasin|agence|comptoir)/i.test(String(c.id || '')) || /^(magasin|agence|comptoir)/i.test(String(c.nom || ''));
   const ts = coms.map(c => trajCom(c.id, yN));
-  const ks = ts.map(trajKpi), ke = trajKpi(trajFusion(ts, yN));
+  const ks = ts.map(trajKpi);
+  const iCo = coms.map((c,i) => estMag(c) ? -1 : i).filter(i => i >= 0);
+  const tsCo = iCo.length ? iCo.map(i => ts[i]) : ts;
+  const nomEq = 'Équipe commerciale';
+  const ke = trajKpi(tsCo.length > 1 ? trajFusion(tsCo, yN) : tsCo[0]);
+  const gls = DB.commerciaux.filter(c => c.actif !== false);
+  const tsGl = gls.map(c => { const i = coms.findIndex(x => x.id === c.id); return i >= 0 ? ts[i] : trajCom(c.id, yN); });
+  const avecGlobal = gls.some(estMag);
+  const kg = trajKpi(tsGl.length > 1 ? trajFusion(tsGl, yN) : tsGl[0]);
+  const nomGl = 'Global GIVEDIS';
   const ms = monthsOfYear(yN);
   const enCours = ke.etat === 'cours';
   const moisCours = enCours ? monthLabel(ms[ke.idx-1]).split(' ')[0] : '';
@@ -1731,7 +1743,7 @@ function dashObjectifHtml(yN, yP){
   const ligne = (dt, dd, small) => `<div><dt>${dt}</dt><dd>${dd}${small ? `<small>${small}</small>` : ''}</dd></div>`;
   /* Le réalisé du mois en cours est un cumul arrêté à une date : l'objectif est comparé à cette même date. */
   const aDate = k => !enCours ? 'à date' : k.arrete ? 'au ' + fjCourt(k.arrete) + ' (date du dernier chiffre)' : 'à la date du dernier chiffre de chacun';
-  const panneau = (nom, k, equipe) => {
+  const panneau = (nom, k, equipe, mag) => {
     const a = k.objAnnuel ? k.realise / k.objAnnuel * 100 : 0;
     const rep = k.objAnnuel ? Math.min(100, k.objDate / k.objAnnuel * 100) : 0;
     const okRythme = k.rythme >= k.besoin;
@@ -1740,8 +1752,10 @@ function dashObjectifHtml(yN, yP){
       : ligne('Projection ' + moisCours, eur(k.proj),
           (k.obM[k.idx-1] ? pct(k.proj / k.obM[k.idx-1] * 100) + " de l'objectif du mois · " : '') +
           libProj(k))) : '';
-    return `<div class="traj${equipe ? ' eq' : ''}">
+    const ref = mag ? kg : ke, refNom = mag ? 'GIVEDIS' : "l'équipe";
+    return `<div class="traj${equipe ? ' ' + equipe : ''}">
       <div class="traj-h"><h4>${esc(nom)}</h4>${k.objAnnuel ? `<span class="tag ${a>=100?'ok':a>=rep?'info':'warn'}">${pct(a)} de l'objectif</span>` : ''}</div>
+      ${equipe === 'gl' ? `<div class="hint" style="margin:-4px 0 8px">${gls.map(c => esc(c.nom)).join(' + ')}</div>` : equipe === 'eq' && iCo.length ? `<div class="hint" style="margin:-4px 0 8px">${iCo.map(i => esc(coms[i].nom)).join(' + ')}</div>` : ''}
       ${k.objAnnuel ? `<div class="jauge" title="Réalisé ${pct(a)} · attendu ${aDate(k)} : ${pct(rep)}"><i style="width:${Math.min(100,a)}%"></i><b style="left:${rep}%"></b></div>
       <div class="hint" style="margin-top:6px">Repère orange : ${pct(rep)} attendu ${aDate(k)}</div>` : `<div class="note warn">Aucun objectif annuel ${yN} saisi.</div>`}
       <dl class="trajl">
@@ -1753,7 +1767,8 @@ function dashObjectifHtml(yN, yP){
         ${projMois}
         ${ligne(k.etat === 'clos' ? 'CA de l\'année' : 'Atterrissage 31 déc.', eur(k.atterrissage), (k.objAnnuel ? pct(k.atterrissage / k.objAnnuel * 100) + " de l'objectif · " : '') + yP + ' : ' + eur(k.totalP) + ' ' + evoTag(evo(k.atterrissage, k.totalP)))}
         ${ligne("Date d'atteinte", dateTxt(k), k.objAnnuel && !k.deja && k.date ? 'au rythme actuel' : '')}
-        ${equipe ? '' : ligne('Contribution', ke.realise ? pct(k.realise / ke.realise * 100) : '—', "du CA de l'équipe · " + (ke.objAnnuel ? pct(k.realise / ke.objAnnuel * 100) : '—') + " de l'objectif équipe")}
+        ${equipe === 'gl' ? '' : equipe === 'eq' ? (avecGlobal ? ligne('Contribution', kg.realise ? pct(k.realise / kg.realise * 100) : '—', 'du CA global GIVEDIS') : '')
+          : ligne('Contribution', ref.realise ? pct(k.realise / ref.realise * 100) : '—', 'du CA de ' + refNom + (ref.objAnnuel ? ' · ' + pct(k.realise / ref.objAnnuel * 100) + " de l'objectif " + (mag ? 'global' : 'équipe') : ''))}
       </dl>
     </div>`;
   };
@@ -1780,17 +1795,18 @@ function dashObjectifHtml(yN, yP){
   const ecartRows = ms.slice(0, nbM).map((m,i) => `<tr style="cursor:pointer" title="Voir les clients qui expliquent l'écart" onclick='ecartDetail(${esc(JSON.stringify(coms.map(c => c.id)))}, "${m}")'>
     <td><strong>${monthLabel(m).split(' ')[0]}</strong> <span class="hint">🔍</span>${enCours && i === ke.idx-1 ? ' <span class="tag mute">en cours</span>' : ''}</td>
     ${ks.map(k => ecartCell(k.caM[i], pCmp(k, i))).join('')}
-    ${ecartCell(ke.caM[i], pCmp(ke, i))}</tr>`).join('');
+    ${ecartCell(ke.caM[i], pCmp(ke, i))}${avecGlobal ? ecartCell(kg.caM[i], pCmp(kg, i)) : ''}</tr>`).join('');
   const sumTo = (a) => a.slice(0, nbM).reduce((s,v)=>s+v,0);
   return `
 <div class="card">
   <div class="card-h">
     <div><div class="eyebrow">Objectif ${yN} · ${enCours ? 'au ' + fj(new Date()) : 'exercice ' + (ke.etat==='clos' ? 'clos' : 'à venir')}</div><h3>Trajectoire vers l'objectif annuel</h3></div>
-    ${ke.objAnnuel ? `<span class="tag ${ke.avance>=0?'ok':'bad'}">${eurSigne(ke.avance)} ${ke.avance>=0?"d'avance":'de retard'} · ${nomEq.toLowerCase()}</span>` : ''}
+    ${ke.objAnnuel ? `<span class="tag ${ke.avance>=0?'ok':'bad'}">${eurSigne(ke.avance)} ${ke.avance>=0?"d'avance":'de retard'} · équipe commerciale</span>` : ''}
   </div>
-  <div class="grid ${coms.length === 2 ? 'g3' : 'g-auto'}" style="align-items:start">
-    ${coms.map((c,i) => panneau(c.nom, ks[i], false)).join('')}
-    ${panneau(nomEq, ke, true)}
+  <div class="grid g-auto" style="align-items:start">
+    ${coms.map((c,i) => panneau(c.nom, ks[i], false, estMag(c))).join('')}
+    ${panneau(nomEq, ke, 'eq')}
+    ${avecGlobal ? panneau(nomGl, kg, 'gl') : ''}
   </div>
   <p class="hint" style="margin-top:12px">Projection : réel sur les mois clos (chiffres officiels), mois en cours à partir du dernier cumul connu — saisie hebdo ou import compta partiel, du 1er du mois à sa date d'arrêté — proratisé aux jours ouvrés (fériés exclus), puis moyenne des 3 derniers mois clos pour la suite de l'année. L'avance ou le retard compare le réalisé à l'objectif ramené à cette même date.</p>
 </div>
@@ -1799,7 +1815,7 @@ function dashObjectifHtml(yN, yP){
   <div class="card-h"><div><div class="eyebrow">Mois clos ${yN}</div><h3>Rythme et régularité</h3></div><span class="hint">un mois est atteint quand le CA couvre son objectif</span></div>
   <div class="tw"><table>
     <thead><tr><th>Commercial</th><th>Mois atteints</th><th>Meilleur mois</th><th>Moins bon mois</th><th class="num">3 derniers mois</th><th class="num">3 mois précédents</th><th>Tendance</th></tr></thead>
-    <tbody>${coms.map((c,i) => regRow(c.nom, ks[i], false)).join('')}${regRow(nomEq, ke, true)}</tbody>
+    <tbody>${coms.map((c,i) => regRow(c.nom, ks[i], false)).join('')}${regRow(nomEq, ke, true)}${avecGlobal ? regRow(nomGl, kg, true) : ''}</tbody>
   </table></div>
 </div>
 
@@ -1812,12 +1828,12 @@ function dashObjectifHtml(yN, yP){
   <div class="card-h"><div><div class="eyebrow">Comparaison mois par mois</div><h3>Écart avec ${yP}</h3></div></div>
   <div class="tw"><table>
     <thead>
-      <tr><th rowspan="2">Mois</th>${coms.map(c => `<th colspan="2" class="num" style="text-align:center">${esc(c.nom)}</th>`).join('')}<th colspan="2" class="num" style="text-align:center">${nomEq}</th></tr>
-      <tr>${coms.concat([{}]).map(() => `<th class="num">CA ${yN}</th><th class="num">Écart vs ${yP}</th>`).join('')}</tr>
+      <tr><th rowspan="2">Mois</th>${coms.map(c => `<th colspan="2" class="num" style="text-align:center">${esc(c.nom)}</th>`).join('')}<th colspan="2" class="num" style="text-align:center">${nomEq}</th>${avecGlobal ? `<th colspan="2" class="num" style="text-align:center">${nomGl}</th>` : ''}</tr>
+      <tr>${coms.concat(avecGlobal ? [{},{}] : [{}]).map(() => `<th class="num">CA ${yN}</th><th class="num">Écart vs ${yP}</th>`).join('')}</tr>
     </thead>
-    <tbody>${ecartRows || `<tr><td colspan="${coms.length*2+3}" class="hint">Aucun mois à comparer.</td></tr>`}</tbody>
+    <tbody>${ecartRows || `<tr><td colspan="${coms.length*2+(avecGlobal?5:3)}" class="hint">Aucun mois à comparer.</td></tr>`}</tbody>
     <tfoot><tr style="border-top:2px solid var(--line2)"><td style="font-weight:600">Cumul</td>
-      ${ks.map(k => ecartCell(sumTo(k.caM), pSum(k))).join('')}${ecartCell(sumTo(ke.caM), pSum(ke))}</tr></tfoot>
+      ${ks.map(k => ecartCell(sumTo(k.caM), pSum(k))).join('')}${ecartCell(sumTo(ke.caM), pSum(ke))}${avecGlobal ? ecartCell(sumTo(kg.caM), pSum(kg)) : ''}</tr></tfoot>
   </table></div>
 </div>`;
 }

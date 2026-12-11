@@ -257,5 +257,22 @@
       });
   };
 
-  window.GOS_SYNC = {verifier: verifier, integrer: integrer, vu: vu};
+  /* Bouton « Récupérer et fusionner » : même fusion que la synchro automatique, qui reprend
+     aussi l'historique compta (2025…), les clôtures, primes, etc. L'ancienne fusion du bouton
+     ignorait l'historique : un import fait sur un appareil n'arrivait pas sur l'autre. */
+  var restaurerOrig = window.gRestaurer;
+  window.gRestaurer = function(mode){
+    if(mode === 'remplacer' || !gConnecte()) return restaurerOrig.apply(this, arguments);
+    if(enCours){ toast('Synchro en cours, réessayez dans un instant'); return; }
+    enCours = gRecuperer().then(function(r){
+      if(!valide(r.data)) throw new Error('Le fichier ne ressemble pas à une sauvegarde GIVEDIS OS.');
+      var n = fusionner(r.data, r.fichier.modifiedTime);
+      var total = 0; Object.keys(n || {}).forEach(function(k){ total += n[k] || 0; });
+      if(!total) toast('Rien de nouveau dans la sauvegarde Drive');
+      render();
+    }).catch(function(e){ G.err = e.message; toast(e.message, 'bad'); render(); })
+      .finally(function(){ enCours = null; });
+  };
+
+  window.GOS_SYNC = {verifier: verifier, integrer: integrer, vu: vu, fusion: fusion};
 })();
