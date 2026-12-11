@@ -46,11 +46,8 @@
   function lignes(com, y){
     y = String(y);
     var yP = String(+y - 1), cur = todayISO().slice(0,4);
-    var lim = y < cur ? y + '-12' : y > cur ? null : curMonth();                 /* CA de l'année jusqu'à ce mois */
-    var limClos = y < cur ? y + '-12' : y > cur ? null : moisDecaleL(curMonth(), -1); /* derniers mois clos */
+    var lim = y < cur ? y + '-12' : y > cur ? null : curMonth();          /* CA à date : jusqu'à ce mois */
     var msN = lim ? monthsOfYear(y).filter(function(m){ return m <= lim; }) : [];
-    var msClos = limClos ? monthsOfYear(y).filter(function(m){ return m <= limClos; }) : [];
-    var msP = msN.map(function(m){ return yP + m.slice(4); });
     var msPtot = monthsOfYear(yP);
     var H = hist(), s = seuilActif();
 
@@ -58,17 +55,33 @@
     var vis = {};
     (DB.visites || []).forEach(function(v){ if(v && v.clientId && v.date && (!vis[v.clientId] || v.date > vis[v.clientId])) vis[v.clientId] = v.date; });
 
-    var out = [];
+    /* 1. les clients du portefeuille */
+    var base = [];
     DB.clients.forEach(function(c){
       if(c.__hist) return;
       if(H && HIST.estProprio){ try{ if(!HIST.estProprio(c, y)) return; }catch(e){} }
       var cp = typeof commercialPrevu === 'function' ? commercialPrevu(c, y) : commercialDe(c, y);
       if(cp !== com) return;
+      base.push({c: c, a: typeof achatsClient === 'function' ? achatsClient(c, y) : (c.caByMonth || {})});
+    });
+
+    /* 2. mois comparables : passés, avec des chiffres clients, import compta définitif (pas partiel) */
+    var msC = msN.filter(function(m){
+      if(y === cur && m >= curMonth()) return false;
+      if(!base.some(function(b){ return +(b.a[m] || 0) > 0; })) return false;
+      if(typeof officiel === 'function' && typeof etatOfficiel === 'function'){
+        try{ var o = officiel(com, m); if(o && etatOfficiel(o, m) !== 'definitif') return false; }catch(e){}
+      }
+      return true;
+    });
+    var msP = msC.map(function(m){ return yP + m.slice(4); });
+
+    var out = [];
+    base.forEach(function(b){
+      var c = b.c, a = b.a;
       var fiches = H && HIST.fichesGroupe ? (HIST.fichesGroupe(c, y) || [c]) : [c];
-      var a = typeof achatsClient === 'function' ? achatsClient(c, y) : (c.caByMonth || {});
       var caM = function(m){ return +(a[m] || 0); };
-      var caN = sum(msN.map(caM)), caP = sum(msP.map(caM)), caPtot = sum(msPtot.map(caM));
-      /* marge : taux du client (toutes fiches) sinon taux de la fiche, sinon taux de repli */
+      var caNtot = sum(msN.map(caM)), caN = sum(msC.map(caM)), caP = sum(msP.map(caM)), caPtot = sum(msPtot.map(caM));
       var mg = 0, repli = false;
       msN.forEach(function(m){
         var v = caM(m); if(!v) return;
@@ -77,15 +90,12 @@
         if(t === null){ t = tauxClient(c, m, com, y); if(typeof origineTaux === 'function' && origineTaux(c, m) === 'repli') repli = true; }
         mg += v * (+t || 0) / 100;
       });
-      /* dernière commande (tous exercices) */
-      var der = ''; Object.keys(a).forEach(function(m){ if(+a[m] > 0 && m > der && (!lim || m <= lim || y < cur)) der = m; });
+      var der = ''; Object.keys(a).forEach(function(m){ if(+a[m] > 0 && m > der && (!lim || m <= lim)) der = m; });
       var dv = ''; fiches.forEach(function(f){ if(f && f.id && vis[f.id] && vis[f.id] > dv) dv = vis[f.id]; });
-      /* code client : fiche, sinon historique compta */
       var codes = [].concat(c.codes || [], c.code ? [c.code] : []);
       if(!codes.length && DB.historique){
         Object.keys(DB.historique).sort().reverse().some(function(k){ var hc = ((DB.historique[k] || {}).clients || {})[c.nomKey]; if(hc && hc.codes && hc.codes.length){ codes = hc.codes.slice(); return true; } return false; });
       }
-      /* repères */
       var rep = [];
       var mn = null; try{ mn = typeof moisNouveau === 'function' ? moisNouveau(c, y) : null; }catch(e){}
       if(mn) rep.push('nouveau');
@@ -95,23 +105,21 @@
         if(T) T.forEach(function(t){ if(t.mois && t.mois.slice(0,4) === y) trf = t; });
       }
       if(trf) rep.push('transfere');
-      /* actif constant : ≥ seuil chaque mois clos depuis sa 1re commande ≥ seuil de l'année */
       var debut = null, ok = true, nbA = 0;
-      msClos.forEach(function(m){
+      msC.forEach(function(m){
         var act = caM(m) >= s;
         if(debut === null){ if(act){ debut = m; nbA = 1; } return; }
         if(!act) ok = false; else nbA++;
       });
       if(debut !== null && ok && nbA >= 2) rep.push('constant');
-      /* inactif : rien sur les 3 derniers mois clos */
-      var der3 = msClos.slice(-3);
+      var der3 = msC.slice(-3);
       if(der3.length && !der3.some(function(m){ return caM(m) > 0; })) rep.push('inactif');
       if(caP > 0 && caN < caP * 0.8 && !mn) rep.push('perte');
-      out.push({c: c, codes: codes, ouv: c.dateOuverture || '', caN: caN, caP: caP, caPtot: caPtot,
-        evo: caP > 0 ? (caN / caP - 1) * 100 : null, mg: mg, tx: caN ? mg / caN * 100 : null, repli: repli,
+      out.push({c: c, codes: codes, ouv: c.dateOuverture || '', caN: caN, caNtot: caNtot, caP: caP, caPtot: caPtot,
+        evo: caP > 0 ? (caN / caP - 1) * 100 : null, mg: mg, tx: caNtot ? mg / caNtot * 100 : null, repli: repli,
         der: der, dv: dv, rep: rep, trf: trf, nbFiches: fiches.length});
     });
-    return {y: y, yP: yP, lim: lim, l: out};
+    return {y: y, yP: yP, lim: lim, msC: msC, l: out};
   }
 
   function trier(l){
@@ -157,11 +165,11 @@
     var nom = whoName(S.com);
     var tous = R.l;
     var l = trier(filtrer(tous));
-    var T = {n: tous.length, act: tous.filter(function(x){ return x.caN > 0; }).length,
-      caN: sum(tous.map(function(x){ return x.caN; })), caP: sum(tous.map(function(x){ return x.caP; })),
+    var T = {n: tous.length, act: tous.filter(function(x){ return x.caNtot > 0; }).length,
+      caN: sum(tous.map(function(x){ return x.caN; })), caNtot: sum(tous.map(function(x){ return x.caNtot; })), caP: sum(tous.map(function(x){ return x.caP; })),
       caPtot: sum(tous.map(function(x){ return x.caPtot; })), mg: sum(tous.map(function(x){ return x.mg; }))};
     var cnt = {}; Object.keys(REP).forEach(function(k){ cnt[k] = tous.filter(function(x){ return x.rep.indexOf(k) >= 0; }).length; });
-    var periode = R.lim ? (R.lim.slice(5) === '12' ? 'année complète' : 'janv. → ' + monthLabel(R.lim).split(' ')[0]) : 'exercice à venir';
+    var mC = R.msC, periode = !mC.length ? 'aucun mois complet' : mC.length === 12 ? 'année complète' : monthLabel(mC[0]).split(' ')[0] + ' → ' + monthLabel(mC[mC.length-1]).split(' ')[0];
     var p = typeof pfAnnee === 'function' ? pfAnnee(y) : null;
     var src = p ? (p.statut === 'brouillon' ? 'portefeuille ' + y + ' en brouillon' : 'portefeuille ' + y + ' validé') : 'commercial actuel de chaque client';
 
@@ -175,11 +183,11 @@
       '<div class="btnrow">' + ps.map(function(c){ return '<button class="btn ' + (c.id === S.com ? '' : 'ghost') + ' sm" onclick="pflCom(\'' + c.id + '\')">' + esc(c.nom) + '</button>'; }).join('') + '</div></div>' +
       '<div class="grid g4" style="margin-top:10px">' +
         '<div class="kpi"><div class="lab">Clients</div><div class="val">' + T.n + '</div><div class="sub">' + T.act + ' avec du CA en ' + y + '</div></div>' +
-        '<div class="kpi"><div class="lab">CA ' + y + '</div><div class="val">' + eur(T.caN) + '</div><div class="sub">' + periode + '</div></div>' +
-        '<div class="kpi"><div class="lab">CA ' + yP + ' même période</div><div class="val">' + eur(T.caP) + '</div><div class="sub">' + evoTag(evo(T.caN, T.caP)) + ' · ' + yP + ' complet : ' + eur(T.caPtot) + '</div></div>' +
-        '<div class="kpi ok"><div class="lab">Marge ' + y + '</div><div class="val">' + eur(T.mg) + '</div><div class="sub">taux ' + (T.caN ? pct(T.mg / T.caN * 100) : '—') + '</div></div>' +
+        '<div class="kpi"><div class="lab">CA ' + y + ' · ' + periode + '</div><div class="val">' + eur(T.caN) + '</div><div class="sub">à date (tous chiffres) : ' + eur(T.caNtot) + '</div></div>' +
+        '<div class="kpi"><div class="lab">CA ' + yP + ' · ' + periode + '</div><div class="val">' + eur(T.caP) + '</div><div class="sub">' + evoTag(evo(T.caN, T.caP)) + ' · ' + yP + ' complet : ' + eur(T.caPtot) + '</div></div>' +
+        '<div class="kpi ok"><div class="lab">Marge ' + y + '</div><div class="val">' + eur(T.mg) + '</div><div class="sub">à date · taux ' + (T.caNtot ? pct(T.mg / T.caNtot * 100) : '—') + '</div></div>' +
       '</div>' +
-      '<p class="hint" style="margin-top:10px">' + yP + ' : même période, à portefeuille égal (ce que ces clients ont acheté en ' + yP + ', quel que soit le commercial de l\'époque' + (hist() ? ', fiches + historique compta' : '') + '). Consultation seule : rien n\'est modifié ici.</p></div>';
+      '<p class="hint" style="margin-top:10px">Comparaison ' + y + ' / ' + yP + ' sur les mois complets (' + periode + ') : mois passés, import compta définitif (un import partiel n\'est pas comparé). ' + yP + ' à portefeuille égal (ce que ces clients ont acheté en ' + yP + ', quel que soit le commercial de l\'époque' + (hist() ? ', fiches + historique compta' : '') + '). Consultation seule : rien n\'est modifié ici.</p></div>';
 
     h += '<div class="card"><div class="card-h" style="flex-wrap:wrap;gap:10px"><h3>' + l.length + (l.length !== tous.length ? ' sur ' + tous.length : '') + ' client' + (l.length > 1 ? 's' : '') + '</h3>' +
       '<div class="btnrow"><button class="btn ghost sm" onclick="pflExcel()">⬇ Excel</button><button class="btn sm" onclick="pflPdf()">⬇ PDF</button></div></div>' +
@@ -190,7 +198,7 @@
       '</div>' +
       '<div class="tw"><table><thead><tr>' +
         th('nom', 'Client') + th('code', 'Code') + th('ouv', 'Ouverture') +
-        th('ca', 'CA ' + y, true) + th('caP', 'CA ' + yP, true) + th('evo', 'Évol.', true) +
+        th('ca', 'CA ' + y + '<div class="hint" style="font-weight:400">' + periode + '</div>', true) + th('caP', 'CA ' + yP + '<div class="hint" style="font-weight:400">' + periode + '</div>', true) + th('evo', 'Évol.', true) +
         th('mg', 'Marge', true) + th('tx', 'Taux', true) + th('der', 'Dern. commande') + th('dv', 'Dern. visite') + th('rep', 'Repères') +
       '</tr></thead><tbody id="pflBody">' + corps(l, y, yP) + '</tbody>' +
       '<tfoot style="border-top:2px solid var(--line2)"><tr><td style="font-weight:700">Total' + (l.length !== tous.length ? ' (filtre)' : '') + '</td><td></td><td></td>' +
@@ -199,7 +207,7 @@
         '<td class="num">' + evoTag(evo(sum(l.map(function(x){ return x.caN; })), sum(l.map(function(x){ return x.caP; })))) + '</td>' +
         '<td class="num mono">' + eur(sum(l.map(function(x){ return x.mg; }))) + '</td><td></td><td></td><td></td><td></td></tr></tfoot>' +
       '</table></div>' +
-      '<p class="hint" style="margin-top:8px"><strong>Repères</strong> — Nouveau : nouveau compte sur ' + y + ' (règle de l\'appli). Actif constant : au moins ' + eur(seuilActif()) + ' chaque mois clos depuis sa 1re commande de l\'année. En perte : CA ' + y + ' inférieur de plus de 20 % à ' + yP + ' même période. Inactif : rien sur les 3 derniers mois clos. Transféré : changé de portefeuille en cours d\'année. Taux en italique : taux de repli (pas de marge connue pour ce client). Cliquez sur un client pour ouvrir sa fiche.</p></div>';
+      '<p class="hint" style="margin-top:8px"><strong>Repères</strong> — Nouveau : nouveau compte sur ' + y + ' (règle de l\'appli). Actif constant : au moins ' + eur(seuilActif()) + ' chaque mois complet depuis sa 1re commande de l\'année. En perte : CA ' + y + ' inférieur de plus de 20 % à ' + yP + ' même période. Inactif : rien sur les 3 derniers mois complets. Marge et taux : sur le CA à date. Transféré : changé de portefeuille en cours d\'année. Taux en italique : taux de repli (pas de marge connue pour ce client). Cliquez sur un client pour ouvrir sa fiche.</p></div>';
     return h;
   };
   function corps(l, y, yP){
@@ -214,10 +222,10 @@
         '<td><strong>' + esc(x.c.nom) + '</strong>' + (x.nbFiches > 1 ? ' <span class="hint">(' + x.nbFiches + ' fiches)</span>' : '') + '</td>' +
         '<td class="mono">' + esc(x.codes.join(', ') || '—') + '</td>' +
         '<td class="mono">' + (x.ouv ? fmtDate(x.ouv) : '—') + '</td>' +
-        '<td class="num mono" style="font-weight:600">' + eur(x.caN) + '</td>' +
+        '<td class="num mono" style="font-weight:600">' + eur(x.caN) + (Math.abs(x.caNtot - x.caN) >= 1 ? '<div class="hint">à date : ' + eur(x.caNtot) + '</div>' : '') + '</td>' +
         '<td class="num mono" style="color:var(--ink3)">' + eur(x.caP) + (x.caPtot !== x.caP ? '<div class="hint">' + yP + ' : ' + eur(x.caPtot) + '</div>' : '') + '</td>' +
         '<td class="num">' + (x.evo === null ? (x.caN > 0 ? '<span class="tag info">nouveau CA</span>' : '—') : evoTag(x.evo)) + '</td>' +
-        '<td class="num mono">' + (x.caN ? eur(x.mg) : '—') + '</td>' +
+        '<td class="num mono">' + (x.caNtot ? eur(x.mg) : '—') + '</td>' +
         '<td class="num mono"' + (x.repli ? ' style="font-style:italic;color:var(--ink3)" title="Taux de repli"' : '') + '>' + (x.tx === null ? '—' : pct(x.tx)) + '</td>' +
         '<td>' + fmtMois(x.der) + '</td>' +
         '<td>' + (x.dv ? fmtDate(x.dv) : '—') + '</td>' +
@@ -249,7 +257,7 @@
     var rows = d.l.map(function(x){
       var o = {};
       o['Client'] = x.c.nom; o['Code'] = x.codes.join(', '); o['Ouverture'] = x.ouv ? fmtDate(x.ouv) : '';
-      o['CA ' + y] = Math.round(x.caN); o['CA ' + yP + ' même période'] = Math.round(x.caP); o['CA ' + yP + ' complet'] = Math.round(x.caPtot);
+      o['CA ' + y + ' mois complets'] = Math.round(x.caN); o['CA ' + y + ' à date'] = Math.round(x.caNtot); o['CA ' + yP + ' même période'] = Math.round(x.caP); o['CA ' + yP + ' complet'] = Math.round(x.caPtot);
       o['Évolution %'] = x.evo === null ? '' : Math.round(x.evo * 10) / 10;
       o['Marge ' + y] = Math.round(x.mg); o['Taux de marge %'] = x.tx === null ? '' : Math.round(x.tx * 10) / 10;
       o['Taux de repli'] = x.repli ? 'oui' : '';
