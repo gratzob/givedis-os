@@ -28,6 +28,7 @@
     nouveau:   {lib: 'Nouveau',         cls: 'info'},
     constant:  {lib: 'Actif constant',  cls: 'ok'},
     perte:     {lib: 'En perte',        cls: 'bad'},
+    perdu:     {lib: 'Perdu',           cls: 'bad'},
     inactif:   {lib: 'Inactif',         cls: 'warn'},
     transfere: {lib: 'Transféré',       cls: 'mute'}
   };
@@ -114,7 +115,8 @@
       if(debut !== null && ok && nbA >= 2) rep.push('constant');
       var der3 = msC.slice(-3);
       if(der3.length && !der3.some(function(m){ return caM(m) > 0; })) rep.push('inactif');
-      if(caP > 0 && caN < caP * 0.8 && !mn) rep.push('perte');
+      if(caP > 0 && caNtot <= 0) rep.push('perdu');
+      else if(caP > 0 && caN < caP * 0.8 && !mn) rep.push('perte');
       out.push({c: c, codes: codes, ouv: c.dateOuverture || '', caN: caN, caNtot: caNtot, caP: caP, caPtot: caPtot,
         evo: caP > 0 ? (caN / caP - 1) * 100 : null, mg: mg, tx: caNtot ? mg / caNtot * 100 : null, repli: repli,
         der: der, dv: dv, rep: rep, trf: trf, nbFiches: fiches.length});
@@ -207,7 +209,7 @@
         '<td class="num">' + evoTag(evo(sum(l.map(function(x){ return x.caN; })), sum(l.map(function(x){ return x.caP; })))) + '</td>' +
         '<td class="num mono">' + eur(sum(l.map(function(x){ return x.mg; }))) + '</td><td></td><td></td><td></td><td></td></tr></tfoot>' +
       '</table></div>' +
-      '<p class="hint" style="margin-top:8px"><strong>Repères</strong> — Nouveau : nouveau compte sur ' + y + ' (règle de l\'appli). Actif constant : au moins ' + eur(seuilActif()) + ' chaque mois complet depuis sa 1re commande de l\'année. En perte : CA ' + y + ' inférieur de plus de 20 % à ' + yP + ' même période. Inactif : rien sur les 3 derniers mois complets. Marge et taux : sur le CA à date. Transféré : changé de portefeuille en cours d\'année. Taux en italique : taux de repli (pas de marge connue pour ce client). Cliquez sur un client pour ouvrir sa fiche.</p></div>';
+      '<p class="hint" style="margin-top:8px"><strong>Repères</strong> — Nouveau : nouveau compte sur ' + y + ' (règle de l\'appli). Actif constant : au moins ' + eur(seuilActif()) + ' chaque mois complet depuis sa 1re commande de l\'année. En perte : CA ' + y + ' inférieur de plus de 20 % à ' + yP + ' même période. Perdu : a acheté en ' + yP + ', rien en ' + y + '. Inactif : rien sur les 3 derniers mois complets. Marge et taux : sur le CA à date. Transféré : changé de portefeuille en cours d\'année. Taux en italique : taux de repli (pas de marge connue pour ce client). Cliquez sur un client pour ouvrir sa fiche.</p></div>';
     return h;
   };
   function corps(l, y, yP){
